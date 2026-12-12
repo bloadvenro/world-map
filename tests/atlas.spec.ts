@@ -241,6 +241,31 @@ test.describe('touch', () => {
     }
     await expect(page.locator('#map')).toHaveAccessibleDescription('Масштаб 1×')
   })
+  test('a gesture interrupted by focus loss does not block the next pinch', async ({
+    page, context,
+  }) => {
+    await openMap(page)
+    const cdp = await context.newCDPSession(page)
+    await page.mouse.move(195, 422)
+    await page.mouse.down()
+    try {
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('blur'))
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      const pair = (r: number) => [
+        { x: 195 - r, y: 422, id: 1 },
+        { x: 195 + r, y: 422, id: 2 },
+      ]
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pair(30) })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pair(90) })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(page.locator('#map')).toHaveAccessibleDescription('Масштаб 3×')
+    } finally {
+      await page.mouse.up()
+    }
+  })
+
   test('renders and selects islands at regional scale and at 340×', async ({
     page,
   }) => {
@@ -456,6 +481,17 @@ test('flag quiz previews names, checks only on submit and keeps the round across
     'population/' + first.code + '.mp3',
     { timeout: 10000 },
   )
+  const map = page.locator('#map')
+  const zoom = await map.getAttribute('aria-description')
+  await map.evaluate((canvas: HTMLCanvasElement) => {
+    canvas.width = canvas.width
+    canvas.dispatchEvent(new Event('contextrestored'))
+  })
+  await expect.poll(() => map.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')!.getImageData(0, 0, 1, 1).data[3],
+  )).toBe(255)
+  await expect(map).toHaveAccessibleDescription(zoom!)
+  await expect(page.locator('#chosen-name')).toHaveText(first.name)
   await page.locator('#dismiss').click()
   await back.click()
   await expect(page.locator('#answers .wrong')).toHaveText(wrong)
@@ -482,4 +518,64 @@ test('flag quiz previews names, checks only on submit and keeps the round across
   await expect(page.locator('#feedback')).toContainText('Верно')
   await page.getByRole('button', { name: 'Карта', exact: true }).click()
   await expect(select).toBeVisible()
+})
+
+test('recovers flags on both views after losing the preview at 1×', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.setViewportSize({ width: 1572, height: 1049 })
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.drawImage
+    CanvasRenderingContext2D.prototype.drawImage = function (
+      this: CanvasRenderingContext2D,
+      ...args: Parameters<typeof draw>
+    ) {
+      if (this.canvas.id === 'map' && args[0] instanceof HTMLCanvasElement) {
+        Object.assign(window, { preview: args[0] })
+      }
+      return draw.apply(this, args)
+    } as typeof draw
+  })
+  await openMap(page)
+  const map = page.locator('#map')
+  await page.locator('#keyboard-country').selectOption('na')
+  const hasFlags = () => map.evaluate((canvas: HTMLCanvasElement) => {
+    const ctx = canvas.getContext('2d')!
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    let colorful = 0
+    for (let i = 0; i < pixels.length; i += 64) {
+      if (Math.abs(pixels[i] - pixels[i + 1]) > 90) colorful++
+    }
+    return colorful > 500
+  })
+  await expect.poll(hasFlags).toBe(true)
+  await page.evaluate(() => {
+    const preview = (window as Window & { preview?: HTMLCanvasElement }).preview!
+    preview.width = preview.width
+  })
+  await page.getByRole('button', { name: 'Глобус', exact: true }).click()
+  await expect.poll(() => map.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')!.getImageData(5, 5, 1, 1).data[0],
+  )).toBeLessThan(100)
+  await expect.poll(hasFlags).toBe(true)
+  await page.getByRole('button', { name: 'Карта', exact: true }).click()
+  await expect.poll(() => map.evaluate((canvas: HTMLCanvasElement) =>
+    canvas.getContext('2d')!.getImageData(5, 5, 1, 1).data[0],
+  )).toBeGreaterThan(180)
+  await expect.poll(hasFlags).toBe(true)
+  await map.evaluate(async (canvas: HTMLCanvasElement) => {
+    const frame = () => new Promise(requestAnimationFrame)
+    canvas.style.height = '0px'
+    await frame()
+    await frame()
+    canvas.style.height = ''
+    await frame()
+    await frame()
+    canvas.width = canvas.width
+    canvas.dispatchEvent(new Event('contextrestored'))
+  })
+  await expect.poll(hasFlags).toBe(true)
+  await expect(map).toHaveAccessibleDescription('Масштаб 1×')
+  await expect(page.locator('#chosen-name')).toHaveText('Намибия')
+  expect(errors).toEqual([])
 })

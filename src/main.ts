@@ -85,12 +85,11 @@ async function start() {
     if (button) switchMode(button.value)
   })
   function switchMode(mode: string) {
+    resetGesture()
     const playing = mode === 'quiz'
     const wasPlaying = !quiz.hidden
     if (playing !== wasPlaying) {
       byId('notice').hidden = true
-      points.clear()
-      view.settle()
       closeCard()
       canvas.inert = playing
       select.hidden = playing
@@ -184,6 +183,19 @@ async function start() {
   let origin: Point = [0, 0],
     mark: string | undefined,
     moved = false
+  function resetGesture() {
+    points.clear()
+    view.settle()
+  }
+  window.addEventListener('blur', resetGesture)
+  document.addEventListener('visibilitychange', () => {
+    resetGesture()
+    if (!document.hidden) view.restoreLayers()
+  })
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) view.restoreLayers()
+  })
+  canvas.addEventListener('contextlost', resetGesture)
   const middle = (a: Point, b: Point): Point => [
     (a[0] + b[0]) / 2,
     (a[1] + b[1]) / 2,
@@ -193,6 +205,9 @@ async function start() {
     const target = e.target as Element
     const btn = target.closest<HTMLButtonElement>('.mark')
     if ((target !== canvas && !btn) || e.button !== 0) return
+    // A missing pointerup must not turn the next pinch into a three-finger gesture.
+    for (const id of points.keys())
+      if (!main.hasPointerCapture(id)) points.delete(id)
     view.stopTour()
     const p: Point = [e.clientX, e.clientY]
     if (!points.size) {

@@ -130,6 +130,8 @@ export class Atlas {
     private afterDraw: () => void,
   ) {
     this.ctx = canvas.getContext('2d')!
+    canvas.addEventListener('contextrestored', () => this.restoreLayers())
+    this.texture.addEventListener('contextrestored', () => this.restoreLayers())
     this.resize()
   }
 
@@ -144,9 +146,17 @@ export class Atlas {
       : this.baseScale * this.zoom
   }
 
-  resize() {
-    this.width = this.canvas.clientWidth
-    this.height = this.canvas.clientHeight
+  restoreLayers() {
+    this.sphere?.invalidate()
+    this.resize(true)
+  }
+
+  resize(rebuild = false) {
+    const { clientWidth, clientHeight } = this.canvas
+    // A hidden panel can report zero size. Keep the last valid projection.
+    if (!clientWidth || !clientHeight) return
+    this.width = clientWidth
+    this.height = clientHeight
     const ratio = Math.min(devicePixelRatio || 1, 3)
     this.canvas.width = Math.round(this.width * ratio)
     this.canvas.height = Math.round(this.height * ratio)
@@ -155,7 +165,7 @@ export class Atlas {
       4096,
       Math.max(1440, Math.ceil(this.baseScale * 360 * ratio * 2)),
     )
-    if (this.texture.width !== textureWidth) this.bake(textureWidth)
+    if (rebuild || this.texture.width !== textureWidth) this.bake(textureWidth)
     this.constrain()
     this.viewChanged()
   }
@@ -173,6 +183,17 @@ export class Atlas {
       this.texture.height / 2,
     )
     this.drawLand(ctx, this.overview.land, [-180, -90, 180, 90], this.baseScale)
+  }
+
+  private checkPreview() {
+    const ctx = this.texture.getContext('2d')!
+    if (ctx.isContextLost?.()) return
+    // A discarded bitmap may keep its dimensions. Sample inland Brazil,
+    // where even a white flag pixel must be opaque over the land fill.
+    const { width, height } = this.texture
+    const x = Math.floor((125 / 360) * width)
+    const y = Math.floor((100 / 180) * height)
+    if (!ctx.getImageData(x, y, 1, 1).data[3]) this.bake(width)
   }
 
   private get gesturePreview() {
@@ -271,7 +292,10 @@ export class Atlas {
   setGlobe(enabled: boolean) {
     this.stopTour()
     this.globe = enabled
-    if (enabled) this.sphere ??= new GlobeRenderer(() => this.refresh())
+    if (enabled) {
+      this.sphere ??= new GlobeRenderer(() => this.refresh())
+      this.sphere.invalidate()
+    } else this.checkPreview()
     this.constrain()
     this.viewChanged()
   }
@@ -322,8 +346,8 @@ export class Atlas {
         bounds[2] - 360 * k,
         bounds[3],
       ]
-      if (fullWorld) ctx.drawImage(this.texture, -180, -90, 360, 180)
-      else this.drawLand(ctx, geometry.land, visible, scale)
+      // The globe must not cache a missing or stale gesture preview.
+      this.drawLand(ctx, geometry.land, visible, scale)
       ctx.strokeStyle = '#ffffff'
       ctx.lineWidth = 1.3 / scale
       ctx.stroke(geometry.borders)
@@ -428,6 +452,7 @@ export class Atlas {
     if (this.settleTimer === undefined) return
     window.clearTimeout(this.settleTimer)
     this.settleTimer = undefined
+    if (!this.globe && this.zoom <= MAX_PREVIEW_ZOOM) this.checkPreview()
     if (this.zoom > DETAIL_ZOOM && !this.detail && !this.loadingDetail) {
       void this.refineGeometry()
     }
@@ -478,10 +503,7 @@ export class Atlas {
     ctx.fillRect(0, 0, width, height)
     const [left, north] = this.world([0, 0])
     const [right, south] = this.world([width, height])
-    const preview =
-      this.gesturePreview ||
-      (this.zoom === 1 &&
-        this.texture.width >= (360 * scale * this.canvas.width) / width)
+    const preview = this.gesturePreview
     const top = this.project([0, -90])[1]
     const bottom = this.project([0, 90])[1]
     const screenX = (lng: number) => (lng - this.center[0]) * scale + width / 2

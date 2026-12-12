@@ -171,6 +171,11 @@ export class GlobeRenderer {
   private moon = new Image()
 
   constructor(refresh: () => void) {
+    this.surface.addEventListener('contextrestored', refresh)
+    this.scratch.addEventListener('contextrestored', () => {
+      this.invalidate()
+      refresh()
+    })
     this.moon.onload = refresh
     this.moon.src = moonUrl
   }
