@@ -1,5 +1,16 @@
 import { test, expect, type Page } from '@playwright/test'
 import names from '../src/bodies.json' with { type: 'json' }
+import {
+  families,
+  planetIds,
+  hasFamily,
+  bodyIds,
+  radiiKm,
+  type BodyId,
+} from '../src/space/catalog'
+import { layout } from '../src/space/layout'
+import { Navigation, LIMIT } from '../src/space/navigation'
+import type { GlobeView } from '../src/globe'
 
 // Chromium on a headless Linux host may have no hardware GL context. Exercise
 // the shaders here, and keep Canvas coverage in the original atlas suite.
@@ -49,42 +60,70 @@ async function observeAudio(page: Page) {
   })
 }
 
-test('cold offline visit to the Moon, Sun and every planet, including their names', async ({
+test('cold offline visit to every family, moon, planet and dwarf with local narration', async ({
   page,
   context,
 }) => {
+  test.setTimeout(150000)
+  page.setDefaultTimeout(8000)
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   await observeAudio(page)
   await context.setOffline(true)
   await page.reload()
   await openGlobe(page)
   const title = page.locator('#space-title')
-  await page.locator('#to-pair').click()
-  await expect(title).toHaveText('Земля и Луна')
-  await page.locator('#to-gap').click()
-  await expect(page.locator('#moon-distance')).toBeVisible()
-  const visit = async (id: keyof typeof names) => {
-    const track = page.waitForResponse((r) =>
-      r.url().endsWith('/space-voice/' + id + '.mp3'),
-    )
-    await page.locator('[data-body=' + id + ']').click()
-    expect((await track).fromServiceWorker()).toBe(true)
+  const back = page.locator('#from-body')
+  const seen = new Set<BodyId>()
+  const visit = async (id: BodyId) => {
+    // Already played tracks can be served by Chrome's in-memory audio cache.
+    await page.locator('body').evaluate((el) => delete el.dataset.track)
+    const [track] = await Promise.all([
+      seen.has(id)
+        ? undefined
+        : page.waitForResponse((r) =>
+            r.url().endsWith('/space-voice/' + id + '.mp3'),
+          ),
+      page.locator('[data-body=' + id + ']').click(),
+    ])
+    if (!seen.has(id)) expect(track?.fromServiceWorker()).toBe(true)
     await expect(page.locator('body')).toHaveAttribute(
       'data-track',
       'space-voice/' + id + '.mp3',
     )
-    if (id === 'earth') return
+    seen.add(id)
+  }
+  const closeUp = async (id: BodyId) => {
+    await visit(id)
     await expect(title).toHaveText(names[id])
     await expect(page.locator('#orbit-labels button:visible')).toHaveCount(0)
-    await page.locator('#from-body').click()
-    await expect(page.locator('[data-body=earth]')).toBeVisible()
+    await back.click()
   }
-  await visit('moon')
+  await page.locator('#to-pair').click()
+  await expect(title).toHaveText('Земля и Луна')
+  await page.locator('#to-gap').click()
+  await expect(page.locator('#moon-distance')).toBeVisible()
+  await closeUp('moon')
   await page.locator('#to-system').click()
   await expect(title).toHaveText('Солнечная система')
-  for (const id of Object.keys(names) as (keyof typeof names)[]) {
-    if (id !== 'moon' && id !== 'earth') await visit(id)
+  await closeUp('sun')
+  for (const id of planetIds) {
+    if (id === 'pluto') await page.locator('#to-belt').click()
+    if (hasFamily(id)) {
+      await visit(id)
+      await expect(title).toHaveText(
+        id === 'earth' ? 'Земля и Луна' : names[id],
+      )
+      await expect(page.locator('#orbit-labels button:visible')).toHaveCount(
+        families[id].length + 1,
+      )
+      for (const child of families[id]) await closeUp(child)
+      if (id !== 'earth') await closeUp(id)
+      await back.click()
+    } else await closeUp(id)
   }
+  expect([...seen].sort()).toEqual(Object.keys(names).sort())
+  await page.locator('#to-system').click()
+  await visit('earth')
   await visit('earth')
   await expect(page.locator('#map')).toHaveAccessibleDescription('Масштаб 1×')
   await page.mouse.click(413, 198)
@@ -263,4 +302,175 @@ test('the globe rotates only when left alone, country selection locks the view',
   await page.locator('#dismiss').click()
   await page.mouse.click(480, 320)
   await expect(page.locator('#chosen-name')).toHaveText('Бразилия')
+})
+
+test('overview uses a five-to-one diameter ratio, comparison uses physical radii throughout', () => {
+  const c = { x: 0, y: 0, yaw: 0, tilt: 0, scale: 1 }
+  const nav = { distance: LIMIT, base: c, sunScale: 5, time: 0 } as Navigation
+  expect(new Set(bodyIds)).toEqual(new Set(Object.keys(names)))
+  expect(Object.values(families).flat().length).toBe(23)
+  for (const [width, height] of [
+    [1600, 1080],
+    [390, 844],
+    [800, 800],
+    [768, 1024],
+    [820, 1180],
+    [320, 568],
+    [1024, 700],
+  ]) {
+    const view = { width, height, zoom: 1 } as GlobeView
+    nav.comparison = undefined
+    const { discs } = layout(view, nav)
+    expect(discs.size).toBe(9)
+    const sun = discs.get('sun')!
+    expect(sun.radius / discs.get('jupiter')!.radius).toBeCloseTo(5)
+    expect(sun.radius / discs.get('earth')!.radius).toBeCloseTo(20)
+    if (width === 1600) expect(Math.round(sun.radius * height * 2)).toBe(286)
+    for (let i = 0; i <= 100; i++) {
+      nav.comparison = { elapsed: i / 10, paused: false }
+      const items = layout(view, nav).discs
+      const earth = items.get('earth')!
+      if (i === 100) {
+        const y = height / 2 - earth.position.y * Math.min(width, height)
+        expect(y).toBeLessThan(height - 140)
+      }
+      for (const [id, disc] of items) {
+        expect(disc.radius / earth.radius).toBeCloseTo(
+          radiiKm[id as keyof typeof radiiKm] / radiiKm.earth,
+        )
+        for (const other of items.values())
+          if (other !== disc) {
+            expect(other.position.distanceTo(disc.position)).toBeGreaterThan(
+              other.radius + disc.radius,
+            )
+          }
+      }
+    }
+  }
+})
+
+test('comparison rulers, diagnostics and return to the same panned overview', async ({
+  page,
+}) => {
+  await page.goto('./?view=system&debug=1')
+  const panel = page.locator('#space-debug')
+  await expect(panel).toBeVisible()
+  await expect(panel.locator('output')).toContainText('WebGL 2')
+  await panel.locator('input').fill('4')
+  await expect(panel.locator('b')).toHaveText('4×')
+  await page.keyboard.press('F3')
+  await expect(panel).toBeHidden()
+  const label = page.locator('[data-body=sun]')
+  const before = await label.boundingBox()
+  await page.mouse.move(290, 310)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(350, 340, { steps: 3 })
+  await page.mouse.up({ button: 'right' })
+  await expect
+    .poll(async () => (await label.boundingBox())!.x)
+    .toBeCloseTo(before!.x + 60, 0)
+  const shifted = await label.boundingBox()
+  await page.locator('#compare').click()
+  await expect(page.locator('#compare-hint')).toBeVisible()
+  for (const [name, count] of [
+    ['earth', '109'],
+    ['jupiter', '10'],
+  ]) {
+    await page.locator('[data-body=' + name + ']').click()
+    await expect(page.locator('#size-row')).toHaveAttribute('data-count', count)
+    await expect(page.locator('#compare-hint')).toContainText(count)
+  }
+  await page.locator('#replay').click()
+  await expect(page.locator('#size-row')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#compare')).toBeVisible()
+  expect(await label.boundingBox()).toEqual(shifted)
+  await page.mouse.move(120, 120)
+  await page.mouse.wheel(0, -180)
+  await expect
+    .poll(async () => (await label.boundingBox())!.x)
+    .toBeCloseTo(436 + 60 * Math.exp(0.36), 0)
+  await expect(page.locator('#space-title')).toHaveText('Солнечная система')
+  await page.locator('#to-system').click()
+  await expect(page.locator('#to-belt')).toBeVisible()
+})
+
+test('the size tour pauses, plays local narration, accepts a ruler and returns without unpausing the planets', async ({
+  page,
+  context,
+}) => {
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await observeAudio(page)
+  await context.setOffline(true)
+  await page.goto('./?view=system')
+  await expect(page.locator('#compare')).toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const playing = (part: string) =>
+    expect(page.locator('body')).toHaveAttribute(
+      'data-track',
+      'space-voice/compare-' + part + '.mp3',
+      { timeout: 13000 },
+    )
+  const pause = page.locator('#pause-space')
+  await page.locator('#compare').click()
+  await playing('earth')
+  await pause.click()
+  await expect(pause).toHaveAttribute('aria-pressed', 'true')
+  const earth = page.locator('[data-body=earth]')
+  const frozen = await earth.boundingBox()
+  await page.waitForTimeout(350)
+  expect(await earth.boundingBox()).toEqual(frozen)
+  await pause.click()
+  await playing('jupiter')
+  await expect(page.locator('#compare-hint')).toBeVisible({ timeout: 20000 })
+  await playing('sun')
+  await page.locator('[data-body=jupiter]').click()
+  await playing('giants')
+  await expect(page.locator('#size-row')).toHaveAttribute('data-count', '10')
+  await page.locator('#replay').click()
+  await playing('earth')
+  await page.locator('#from-body').click()
+  await expect(pause).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('#compare')).toBeVisible()
+})
+
+test('two fingers pan a tablet view and a centred pinch preserves the direction of view', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('./?view=system')
+  const sun = page.locator('[data-body=sun]')
+  await expect(sun).toBeVisible()
+  const cdp = await context.newCDPSession(page)
+  const gesture = async (
+    x: number,
+    r: number,
+    type: 'touchStart' | 'touchMove' | 'touchEnd',
+  ) => {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints:
+        type === 'touchEnd'
+          ? []
+          : [
+              { x: x - r, y: 380, id: 1 },
+              { x: x + r, y: 380, id: 2 },
+            ],
+    })
+  }
+  const before = (await sun.boundingBox())!
+  await gesture(512, 100, 'touchStart')
+  await gesture(552, 100, 'touchMove')
+  await gesture(552, 100, 'touchEnd')
+  await expect
+    .poll(async () => (await sun.boundingBox())!.x)
+    .toBeCloseTo(before.x + 40, 0)
+  await gesture(510, 100, 'touchStart')
+  await gesture(510, 125, 'touchMove')
+  await gesture(510, 125, 'touchEnd')
+  await expect
+    .poll(async () => (await sun.boundingBox())!.x)
+    .toBeCloseTo(before.x + 50, 0)
+  await expect(page.locator('#space-title')).toHaveText('Солнечная система')
 })

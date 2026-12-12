@@ -74,10 +74,41 @@ def main():
             "earth": "Земл+я", "moon": "Лун+а", "mars": "М+арс",
             "jupiter": "Юп+итер", "saturn": "Сат+урн",
             "uranus": "Ур+ан", "neptune": "Непт+ун",
+            "phobos": "Ф+обос",
+            "deimos": "Д+еймос",
+            "io": "+Ио",
+            "europa": "Евр+опа",
+            "ganymede": "Ганим+ед",
+            "callisto": "Калл+исто",
+            "mimas": "М+имас",
+            "enceladus": "Энцел+ад",
+            "tethys": "Т+ефия",
+            "dione": "Ди+она",
+            "rhea": "Р+ея",
+            "titan": "Тит+ан",
+            "iapetus": "Яп+ет",
+            "miranda": "Мир+анда",
+            "ariel": "Ари+эль",
+            "umbriel": "Умбри+эль",
+            "titania": "Тит+ания",
+            "oberon": "Обер+он",
+            "proteus": "Прот+ей",
+            "triton": "Трит+он",
+            "nereid": "Нере+ида",
+            "pluto": "Плут+он",
+            "charon": "Хар+он",
+            "haumea": "Хаум+еа",
+            "makemake": "Макем+аке",
         }
         if {k: v.replace("+", "") for k, v in phrases.items()} != json.loads(
                 (ROOT / "src/bodies.json").read_text()):
             raise ValueError("Check the pronunciation of the celestial names")
+        phrases.update({
+            "compare-earth": "Вот н+аша Земл+я",
+            "compare-jupiter": "Юп+итер почти в од+иннадцать раз ш+ире Земл+и",
+            "compare-sun": "А вот и С+олнце! От одног+о кр+ая до друг+ого пом+естится прим+ерно сто д+евять так+их план+ет, как н+аша Земл+я",
+            "compare-giants": "Вдоль ди+аметра С+олнца пом+естится прим+ерно д+есять Юп+итеров",
+        })
         dest = Path("public/space-voice")
     else:
         phrases = population_phrases() if args.population else spoken_names()

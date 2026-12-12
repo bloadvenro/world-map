@@ -56,8 +56,18 @@ async function start() {
   const markers = new Markers(byId('markers'), countries)
   const select = byId<HTMLSelectElement>('keyboard-country')
   const nearby = byId('nearby')
+  let narration = ''
+  function narrate(key: string) {
+    if (narration === key) return
+    narration = key
+    if (key) pronounce('compare-' + key, 'space')
+  }
   const view = new Atlas(canvas, overview, loadDetail, () => {
     const nav = view.space?.nav
+    const comparison = nav?.comparison
+    if (comparison) {
+      if (!comparison.paused) narrate(nav.narration)
+    } else narration = ''
     if (nav?.outside && view.selected) closeCard()
     markers.draw(view)
     const description = nav?.outside
@@ -97,7 +107,10 @@ async function start() {
     resetGesture()
     const playing = mode === 'quiz'
     const wasPlaying = !quiz.hidden
-    if (view.space?.nav.outside && mode !== 'globe') stopSpeech()
+    if (view.space?.nav.outside && mode !== 'globe') {
+      stopSpeech()
+      view.space.nav.comparison = undefined
+    }
     if (playing !== wasPlaying) {
       byId('notice').hidden = true
       closeCard()
@@ -160,19 +173,43 @@ async function start() {
   function travel(to: Parameters<Navigation['fly']>[0]) {
     const nav = view.space?.nav
     if (!nav) return
+    if (nav.comparison && to in names) {
+      if (to === 'sun' || to === 'jupiter' || to === 'earth') {
+        nav.measure(to)
+        narration = ''
+        narrate(nav.narration)
+        view.refresh()
+      }
+      return
+    }
     closeCard()
     if (to in names) pronounce(to, 'space')
-    if (view.zoom > 1 && to === 'earth') view.globeHome()
+    if (view.zoom > 1 && to === 'home') view.globeHome()
     else nav.fly(to)
     view.refresh()
   }
-  byId('to-earth').onclick = () => travel('earth')
+  byId('to-earth').onclick = () => travel('home')
+  byId('to-belt').onclick = () => travel('belt')
+  byId('compare').onclick = byId('replay').onclick = () => {
+    closeCard()
+    const nav = view.space?.nav
+    if (!nav) return
+    nav.compare()
+    narration = ''
+    narrate(nav.narration)
+    view.refresh()
+  }
   byId('to-gap').onclick = () => travel('gap')
   byId('to-system').onclick = () => travel('system')
   byId('to-pair').onclick = () => travel('pair')
   byId('from-body').onclick = () => travel('back')
   byId('pause-space').onclick = () => {
-    view.space?.nav.toggle()
+    const nav = view.space?.nav
+    nav?.toggle()
+    if (nav?.comparison) {
+      if (nav.comparison.paused) player.pause()
+      else if (!player.ended) void player.play().catch(() => {})
+    }
     view.refresh()
   }
   byId('orbit-labels').addEventListener('click', (e) => {
@@ -235,7 +272,9 @@ async function start() {
   let origin: Point = [0, 0],
     mark: string | undefined,
     body: BodyId | undefined,
-    moved = false
+    moved = false,
+    panning = false
+  let pinchTranslation: Point = [0, 0]
   function resetGesture() {
     points.clear()
     view.space?.nav.interrupt()
@@ -246,6 +285,10 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     resetGesture()
     if (!document.hidden) view.restoreLayers()
+    else if (view.space?.nav.comparison) {
+      view.space.nav.comparison.paused = true
+      player.pause()
+    }
   })
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) view.restoreLayers()
@@ -257,11 +300,20 @@ async function start() {
     (a[1] + b[1]) / 2,
   ]
   const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1])
+  main.addEventListener('contextmenu', (e) => {
+    if (
+      view.space?.nav.outside &&
+      (e.target === canvas || (e.target as Element).closest('[data-body]'))
+    )
+      e.preventDefault()
+  })
   main.addEventListener('pointerdown', (e) => {
     const target = e.target as Element
     const btn = target.closest<HTMLButtonElement>('.mark')
     const label = target.closest<HTMLButtonElement>('[data-body]')
-    if ((target !== canvas && !btn && !label) || e.button !== 0) return
+    const right = e.button === 2 && view.space?.nav.outside
+    if ((target !== canvas && !btn && !label) || (e.button !== 0 && !right))
+      return
     // A missing pointerup must not turn the next pinch into a three-finger gesture.
     for (const id of points.keys())
       if (!main.hasPointerCapture(id)) points.delete(id)
@@ -272,8 +324,12 @@ async function start() {
       origin = p
       mark = btn?.dataset.key
       body = label?.dataset.body as BodyId | undefined
-      moved = !!interrupted && !body
-    } else moved = true
+      panning = !!right
+      moved = panning || (!!interrupted && !body)
+    } else {
+      moved = true
+      pinchTranslation = [0, 0]
+    }
     points.set(e.pointerId, p)
     main.setPointerCapture(e.pointerId)
     nearby.hidden = true
@@ -287,7 +343,24 @@ async function start() {
     )?.[1]
     if (other && points.size === 2) {
       const d = distance(prev, other)
-      if (d > 0)
+      const nav = view.space?.nav
+      if (d > 0 && nav?.outside && nav.freeGesture) {
+        // Pointer updates arrive one finger at a time. Keep translation
+        // independent from scale so a symmetric pinch can't drift sideways.
+        const initial = nav.pose.scale
+        nav.zoom(distance(p, other) / d)
+        const ratio = nav.pose.scale / initial
+        const x = (p[0] - prev[0]) / 2,
+          y = (p[1] - prev[1]) / 2
+        nav.shift(
+          x + pinchTranslation[0] * (1 - ratio),
+          y + pinchTranslation[1] * (1 - ratio),
+          Math.min(view.width, view.height),
+        )
+        pinchTranslation[0] += x
+        pinchTranslation[1] += y
+        view.refresh()
+      } else if (d > 0)
         view.transform(
           middle(prev, other),
           middle(p, other),
@@ -296,7 +369,14 @@ async function start() {
     } else if (points.size === 1) {
       if (!moved && distance(p, origin) < 6) return
       moved = true
-      if (view.globe) view.transform(prev, p, view.zoom)
+      if (panning && view.space) {
+        view.space.nav.shift(
+          p[0] - prev[0],
+          p[1] - prev[1],
+          Math.min(view.width, view.height),
+        )
+        view.refresh()
+      } else if (view.globe) view.transform(prev, p, view.zoom)
       else view.pan(p[0] - prev[0], p[1] - prev[1])
     }
     points.set(e.pointerId, p)
@@ -313,7 +393,7 @@ async function start() {
       else if (space?.nav.outside) {
         if (space.nav.target && space.overlay.onCloseUp(p))
           pronounce(space.nav.target, 'space')
-        else stopSpeech()
+        else if (!space.nav.comparison) stopSpeech()
       } else if (mark) openMark(mark)
       else {
         const country = view.hit(p)
@@ -352,6 +432,26 @@ async function start() {
     },
     { passive: false },
   )
+  document.addEventListener('keydown', (e) => {
+    const nav = view.space?.nav
+    if (
+      !nav ||
+      e.defaultPrevented ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement
+    )
+      return
+    if (!nav.outside && e.key !== 'Home') return
+    if (e.key === 'Escape' && !nearby.hidden) {
+      nearby.hidden = true
+      e.preventDefault()
+      return
+    }
+    if (e.key === 'Escape' || e.key === 'Home') {
+      travel(e.key === 'Escape' && nav.canGoBack ? 'back' : 'home')
+      e.preventDefault()
+    }
+  })
   canvas.onkeydown = (e) => {
     const arrows: Record<string, Point> = {
       ArrowLeft: [60, 0],
@@ -363,10 +463,7 @@ async function start() {
     if (arrows[e.key]) {
       nav?.interrupt()
       view.pan(...arrows[e.key])
-    } else if (nav && e.key === 'Home') travel('earth')
-    else if (nav?.outside && e.key === 'Escape')
-      travel(nav.target ? 'back' : 'earth')
-    else if (nav?.outside && ['+', '='].includes(e.key)) zoomAt(1.35)
+    } else if (nav?.outside && ['+', '='].includes(e.key)) zoomAt(1.35)
     else if (nav?.outside && e.key === '-') zoomAt(1 / 1.35)
     else if (['+', '='].includes(e.key))
       zoomAt(view.zoom < 16 ? view.zoom + 0.25 : view.zoom * 1.25)
@@ -374,10 +471,12 @@ async function start() {
       zoomAt(
         view.zoom <= 16 ? view.zoom - 0.25 : Math.max(16, view.zoom / 1.25),
       )
-    else if (e.key === 'Escape') closeCard()
+    else if (e.key === 'Escape' && !nav?.outside) closeCard()
     else return
     e.preventDefault()
   }
+  if (new URLSearchParams(location.search).get('view') === 'system')
+    switchMode('globe')
 }
 void start().catch(() => {
   const status = document.createElement('aside')

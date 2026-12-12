@@ -97,7 +97,7 @@
   top: 0;
   left: 0;
   width: 88px;
-  height: 44px;
+  height: 45px;
   touch-action: none;
   color: #f1f7ff;
   font-weight: 750;
@@ -213,4 +213,174 @@
   to {
     opacity: 1;
   }
+}
+#space-subtitle {
+  display: block;
+  color: #b5cbe5;
+  font-size: clamp(12px, 1.15vw, 16px);
+  font-weight: 600;
+  margin-top: 4px;
+}
+#space-controls #compare {
+  background: linear-gradient(105deg, #3b2c23f0, #221d24fa);
+  border-color: #ffcb796b;
+  color: #ffe1ae;
+}
+#space-controls #compare svg {
+  stroke: #ffc779;
+}
+#space-controls #compare:hover {
+  background: #503923;
+}
+#space-controls #replay {
+  background: #173455;
+}
+#space-ui #size-row {
+  position: absolute;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 1px #ffda8840,
+    0 0 18px #36130088;
+  border-radius: 100px;
+}
+#compare-hint {
+  position: absolute;
+  text-align: center;
+  left: 50%;
+  bottom: calc(var(--bottom) + 67px);
+  transform: translateX(-50%);
+  max-width: 94%;
+  width: max-content;
+  color: #e2efff;
+  font-size: clamp(14px, 1.44vw, 20px);
+  font-weight: 650;
+}
+#space-debug {
+  position: absolute;
+  z-index: 4;
+  right: var(--right);
+  top: calc(var(--top) + 62px);
+  width: min(330px, 90vw);
+  max-height: calc(100% - 150px);
+  overflow: auto;
+  pointer-events: auto;
+  font: 12px/1.5 monospace;
+  color: #e3f1ff;
+  padding: 14px;
+  border: 1px solid #7393af66;
+  border-radius: 15px;
+  background: #081729ef;
+}
+#space-debug output {
+  display: block;
+  white-space: pre-line;
+  margin: 10px 0;
+}
+#space-debug button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 22px;
+}
+#space-debug b {
+  color: #ffc879;
+}
+#space-debug input,
+#space-debug canvas {
+  display: block;
+  width: 100%;
+  accent-color: #ffc879;
+}
+#space-debug input {
+  height: 28px;
+}
+#space-debug canvas {
+  background: #0d243a;
+  border-radius: 5px;
+  margin: 10px 0;
+}
+#space-ui #orbit-labels [data-body='sun'] {
+  color: #ffe1ae;
+}
+#space-ui #orbit-labels [data-body='earth'] {
+  color: #aff0ff;
+}
+#space-ui #orbit-labels button {
+  will-change: transform;
+  text-shadow:
+    0 1px 2px #020412,
+    0 0 7px #030714,
+    0 0 12px #030714;
+}
+@media (max-width: 1100px) {
+  #space-note {
+    bottom: calc(var(--bottom) + 54px);
+    left: 0;
+    right: 0;
+    text-align: center;
+  }
+}
+@media (max-width: 720px) {
+  #space-controls {
+    gap: 5px;
+  }
+  #space-controls button {
+    font-size: 13px;
+    padding: 0 11px;
+  }
+  #space-controls svg {
+    display: none;
+  }
+}
+@media (max-width: 470px) {
+  #space-controls {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 5px;
+  }
+  #space-controls button {
+    min-width: 0;
+    font-size: 12.5px;
+    padding: 0 8px;
+  }
+  #space-subtitle {
+    font-size: 11px;
+  }
+  #space-heading {
+    font-size: 14px;
+    gap: 7px;
+  }
+  #space-note {
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  #space-note {
+    display: none;
+  }
+}
+@media (max-height: 515px) {
+  #compare-hint {
+    bottom: calc(var(--bottom) + 50px);
+    font-size: 12px;
+  }
+  #space-note {
+    display: none;
+  }
+  #space-controls button {
+    height: 44px;
+  }
+}
+#earth-locator {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #99eaff80;
+  border-radius: 50%;
+  box-shadow:
+    0 0 14px #348ede42,
+    inset 0 0 8px #348ede33;
 }

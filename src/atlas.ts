@@ -135,11 +135,25 @@ export class Atlas {
         alpha: false,
         antialias: true,
       })
-      if (!context) return
+      if (!context) {
+        if (new URLSearchParams(location.search).get('debug') === '1') {
+          const notice = document.getElementById('notice')!
+          notice.hidden = false
+          notice.textContent =
+            'WebGL 2 недоступен. Глобус работает в Canvas 2D.'
+        }
+        return
+      }
       const { SolarScene } = await import('./space/scene')
       this.solar = new SolarScene(this.spaceCanvas, context, () =>
         this.refresh(),
       )
+      if (
+        this.globe &&
+        new URLSearchParams(location.search).get('view') === 'system'
+      ) {
+        this.solar.nav.showSystem()
+      }
     } catch (error) {
       console.warn('Не удалось запустить 3D, оставляем глобус Canvas.', error)
     } finally {

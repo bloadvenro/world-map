@@ -1,8 +1,15 @@
 import names from '../bodies.json'
 import type { GlobeView } from '../globe'
 import type { Point } from '../atlas'
-import { type BodyId, type Navigation, LIMIT } from './navigation'
-import { bodyIds, rings } from './layout'
+import {
+  type BodyId,
+  type Navigation,
+  LIMIT,
+  COMPARE_DURATION,
+  reduced,
+} from './navigation'
+import { bodyIds, rings, families } from './catalog'
+import { ComparisonRow } from './comparison'
 
 export interface Target {
   id: BodyId
@@ -12,94 +19,138 @@ export interface Target {
   depth: number
 }
 
+const el = (id: string) => document.getElementById(id)!
+const slots: Point[] = []
+for (const length of [68, 96, 128, 158, 194, 234, 280]) {
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6
+    slots.push([length * Math.cos(a), length * Math.sin(a)])
+  }
+}
+const priority = (t: Target) =>
+  t.id === 'earth' ? 3 : t.id === 'moon' ? 2 : t.id === 'sun' ? 1 : 0
 export class Overlay {
-  private layer = document.getElementById('orbit-labels')!
-  private caption = document.getElementById('space-title')!
-  private note = document.getElementById('space-note')!
   private targets: Target[] = []
   closeUp?: Target
-
-  onCloseUp([x, y]: Point) {
-    const body = this.closeUp
-    return body && Math.hypot(x - body.x, y - body.y) <= body.r
-  }
+  private row = new ComparisonRow()
   private buttons = new Map<BodyId, HTMLButtonElement>()
-  private guides = document.getElementById('guides')!
   private lines = new Map<BodyId, SVGLineElement>()
+  private anchors = new Map<BodyId, { index: number; point: Point }>()
+  private scene = ''
   private last = ''
-
   constructor() {
     for (const id of bodyIds) {
       const line = document.createElementNS(
         'http://www.w3.org/2000/svg',
         'line',
       )
-      this.guides.append(line)
+      el('guides').append(line)
       this.lines.set(id, line)
       const button = document.createElement('button')
       button.dataset.body = id
       button.textContent = names[id]
       button.hidden = true
       this.buttons.set(id, button)
-      this.layer.append(button)
+      el('orbit-labels').append(button)
     }
   }
-
+  onCloseUp([x, y]: Point) {
+    const body = this.closeUp
+    return body && Math.hypot(x - body.x, y - body.y) <= body.r
+  }
   hit([x, y]: Point) {
     const hits = this.targets.filter(
       (t) => Math.hypot(t.x - x, t.y - y) <= Math.max(22, t.r),
     )
     return hits.sort((a, b) => b.depth - a.depth).map((t) => t.id)
   }
-
-  draw(targets: Target[], nav: Navigation, view: GlobeView) {
-    this.targets = targets
-    const { distance: d, target, paused } = nav
-    const title = target
-      ? names[target]
-      : d >= 3.3
-        ? 'Солнечная система'
-        : d >= 2.25
-          ? 'Земля и Солнце'
-          : d > 0.23
+  private controls(nav: Navigation, view: GlobeView) {
+    const { distance: d, target, family, comparison } = nav
+    const paused = comparison?.paused ?? nav.paused
+    const title = comparison
+      ? 'Размеры'
+      : target
+        ? names[target]
+        : family
+          ? family === 'earth'
             ? 'Земля и Луна'
-            : ''
-    const gap = !target && d >= 1.5 && d < 1.86
+            : names[family]
+          : nav.belt
+            ? 'Пояс Койпера'
+            : d >= 3.3
+              ? 'Солнечная система'
+              : d >= 2.25
+                ? 'Земля и Солнце'
+                : d > 0.23
+                  ? 'Земля и Луна'
+                  : ''
+    const gap = !nav.canGoBack && d >= 1.5 && d < 1.86
+    const complete = comparison?.elapsed === COMPARE_DURATION
     const state = [
       title,
       paused,
-      !!target,
+      target,
+      family,
+      !!comparison,
+      complete,
       d >= LIMIT,
       d >= 0.78,
       d >= 1.5,
+      d >= 2.25,
       gap,
+      nav.custom,
+      nav.belt,
       nav.outside,
       view.zoom > 1,
     ].join()
-    if (state !== this.last) {
-      this.last = state
-      this.caption.textContent = title
-      this.note.hidden = !!target || d < 2.25
-      document.getElementById('moon-distance')!.hidden = !gap
-      document.getElementById('to-gap')!.hidden =
-        !!target || d < 0.78 || d >= 1.5
-      document.getElementById('to-earth')!.hidden =
-        !nav.outside && view.zoom <= 1
-      document.getElementById('to-system')!.hidden =
-        d >= LIMIT || !!target || view.zoom > 1
-      document.getElementById('to-pair')!.hidden =
-        !!target || d >= 0.78 || view.zoom > 1
-      document.getElementById('from-body')!.hidden = !target
-      const pause = document.getElementById('pause-space')!
-      pause.hidden = view.zoom > 1
-      pause.setAttribute('aria-pressed', String(paused))
-      pause.title = paused ? 'Продолжить движение' : 'Остановить движение'
-      pause.setAttribute('aria-label', pause.title)
+    if (this.last === state) return gap
+    this.last = state
+    el('space-title').textContent = title
+    const sub = el('space-subtitle')
+    const count = family ? families[family].length : 0
+    sub.textContent = comparison
+      ? 'В одном масштабе'
+      : family && !target && count > 1
+        ? 'Спутники на карте · ' + count
+        : ''
+    sub.hidden = !sub.textContent
+    el('space-note').hidden = !!target || !!comparison || d < 2.25
+    el('moon-distance').hidden = !gap
+    el('to-gap').hidden = nav.canGoBack || d < 0.78 || d >= 1.5
+    el('to-earth').hidden = !!comparison || (!nav.outside && view.zoom <= 1)
+    el('to-system').hidden =
+      !!comparison || (!nav.custom && !nav.canGoBack) || view.zoom > 1
+    el('to-pair').hidden = nav.canGoBack || d >= 0.78 || view.zoom > 1
+    el('from-body').hidden = !nav.canGoBack
+    el('to-belt').hidden = nav.canGoBack || nav.custom
+    el('compare').hidden = nav.canGoBack || d < 2.25 || nav.belt
+    el('replay').hidden = !comparison
+    const pause = el('pause-space')
+    pause.hidden = view.zoom > 1 || complete
+    pause.setAttribute('aria-pressed', String(paused))
+    pause.title = paused ? 'Продолжить движение' : 'Остановить движение'
+    pause.setAttribute('aria-label', pause.title)
+    return gap
+  }
+  draw(
+    targets: Target[],
+    nav: Navigation,
+    view: GlobeView,
+    canvas: HTMLCanvasElement,
+  ) {
+    const gap = this.controls(nav, view)
+    const scene = nav.comparison
+      ? 'comparison'
+      : (nav.target ?? nav.family ?? (nav.belt ? 'belt' : 'system'))
+    if (this.scene !== scene) {
+      this.anchors.clear()
+      this.scene = scene
     }
-    // Place labels in free screen space, with priority for Earth and the Moon.
+    this.row.draw(targets, nav, view, canvas)
+    if (nav.flying && (nav.family || nav.target)) targets = []
+    this.targets = targets
     const used: Point[] = []
-    for (const line of this.lines.values())
-      if (line.style.display !== 'none') line.style.display = 'none'
+    const guides = new Set<BodyId>()
     if (gap) {
       const a = targets.find((t) => t.id === 'earth'),
         b = targets.find((t) => t.id === 'moon')
@@ -108,63 +159,93 @@ export class Overlay {
         const length = Math.hypot(b.x - a.x, b.y - a.y)
         this.connect(line, a, [b.x, b.y], b.r + 3)
         line.style.strokeDasharray = '2 ' + Math.max(1, length / 30 - 2)
+        guides.add('moon')
       }
     }
     const shown = new Set<BodyId>()
+    const margin =
+      view.height < 500
+        ? 67
+        : nav.comparison
+          ? 123
+          : view.width <= 1100 && nav.distance >= 2.25
+            ? 108
+            : 89
     for (const t of targets.sort((a, b) => priority(b) - priority(a))) {
-      if (t.id === 'earth' && d < 0.22) continue
+      if (t.id === 'earth' && nav.distance < 0.22 && !nav.comparison) continue
       if (t.x < 0 || t.x > view.width || t.y < 0 || t.y > view.height) continue
       const r = t.r
-      const candidates: Point[] = [
-        [t.x, t.y + r + 20],
-        [t.x, t.y - r - 20],
-        [t.x + r + 46, t.y],
-        [t.x - r - 46, t.y],
-        [t.x + r + 39, t.y + r + 22],
-        [t.x - r - 39, t.y - r - 22],
-        [t.x - r - 39, t.y + r + 22],
-        [t.x + r + 39, t.y - r - 22],
+      const options: Point[] = [
+        [0, r + 23],
+        [0, -r - 23],
+        [r + 46, 0],
+        [-r - 46, 0],
+        [r + 39, r + 22],
+        [-r - 39, -r - 22],
+        [-r - 39, r + 22],
+        [r + 39, -r - 22],
       ]
-      // On phones crowded inner orbits need a leader to a free label slot.
-      for (const length of [68, 96, 128, 158]) {
-        for (let i = 0; i < 12; i++) {
-          const a = (i * Math.PI) / 6
-          candidates.push([
-            t.x + length * Math.cos(a),
-            t.y + length * Math.sin(a),
-          ])
-        }
-      }
-      const point = candidates.find(([x, y]) => {
-        if (x < 45 || x > view.width - 45 || y < 81 || y > view.height - 90)
+      const previous = this.anchors.get(t.id)
+      const offset = (i: number) => (i < 8 ? options[i] : slots[i - 8])
+      const fits = (index: number) => {
+        const [dx, dy] = offset(index)
+        const x = t.x + dx,
+          y = t.y + dy
+        if (x < 45 || x > view.width - 45 || y < 79 || y > view.height - margin)
           return false
         if (gap && x < 325 && y < 155) return false
-        if (used.some(([a, b]) => Math.abs(a - x) < 88 && Math.abs(b - y) < 44))
+        if (used.some(([a, b]) => Math.abs(a - x) < 89 && Math.abs(b - y) < 46))
           return false
-        return !targets.some(
-          (o) =>
-            Math.abs(o.x - x) < 43 + o.r * (rings(o.id) ? 1.8 : 1) &&
-            Math.abs(o.y - y) < 19 + o.r,
-        )
-      })
-      if (!point) continue
-      if (candidates.indexOf(point) >= 4 && !gap) {
+        return !targets.some((o) => {
+          const dx = Math.max(0, Math.abs(o.x - x) - 42),
+            dy = Math.max(0, Math.abs(o.y - y) - 17)
+          return dx * dx + dy * dy < (o.r * (rings(o.id) ? 1.48 : 1)) ** 2
+        })
+      }
+      // Keep a valid slot even when a slightly nearer one becomes available.
+      let index = previous?.index ?? 0
+      if (!fits(index)) {
+        index = 0
+        while (index < 8 + slots.length && !fits(index)) index++
+        if (index === 8 + slots.length) continue
+      }
+      const [dx, dy] = offset(index)
+      const point: Point = [t.x + dx, t.y + dy]
+      if (index >= 4 && !gap) {
         const line = this.lines.get(t.id)!
         line.style.strokeDasharray = ''
-        this.connect(line, t, point, Math.abs(point[1] - t.y) < 18 ? 38 : 15)
+        this.connect(line, t, point, Math.abs(dy) < 18 ? 38 : 15)
+        guides.add(t.id)
       }
       shown.add(t.id)
       used.push(point)
       const button = this.buttons.get(t.id)!
+      if (previous && index !== previous.index && !reduced()) {
+        button.animate(
+          [
+            {
+              translate:
+                previous.point[0] -
+                point[0] +
+                'px ' +
+                (previous.point[1] - point[1]) +
+                'px',
+            },
+            { translate: '0 0' },
+          ],
+          { duration: 180, easing: 'ease-out' },
+        )
+      }
+      this.anchors.set(t.id, { point, index })
       button.style.transform =
-        'translate(' +
-        Math.round(point[0] - 44) +
-        'px,' +
-        Math.round(point[1] - 22) +
-        'px)'
+        'translate3d(' + (point[0] - 44) + 'px,' + (point[1] - 22.5) + 'px,0)'
     }
     for (const [id, button] of this.buttons) {
       if (button.hidden === shown.has(id)) button.hidden = !shown.has(id)
+      if (button.hidden) this.anchors.delete(id)
+      const line = this.lines.get(id)!
+      if (!guides.has(id) && line.style.display !== 'none')
+        line.style.display = 'none'
     }
   }
   private connect(
@@ -173,7 +254,7 @@ export class Overlay {
     [x, y]: Point,
     padding: number,
   ) {
-    const len = Math.hypot(x - a.x, y - a.y)
+    const len = Math.hypot(x - a.x, y - a.y) || 1
     const dx = (x - a.x) / len,
       dy = (y - a.y) / len
     line.x1.baseVal.value = a.x + dx * (a.r + 3)
@@ -182,8 +263,4 @@ export class Overlay {
     line.y2.baseVal.value = y - dy * padding
     line.style.display = ''
   }
-}
-
-function priority(t: Target) {
-  return t.id === 'earth' ? 3 : t.id === 'moon' ? 2 : t.id === 'sun' ? 1 : 0
 }

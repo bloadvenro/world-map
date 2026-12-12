@@ -9,4 +9,5 @@ Original maps from https://www.solarsystemscope.com/textures/download/
 2k_sun.jpg, 2k_moon.jpg, 2k_stars_milky_way.jpg.
 
 Files renamed for offline use. Lighting, color and animated effects are
-applied at render time. The atlas is not affiliated with Solar System Scope.
+applied at render time. The fictional ice and rock materials on satellites
+and dwarf planets incorporate relief from the lunar map. The atlas is not affiliated with Solar System Scope.

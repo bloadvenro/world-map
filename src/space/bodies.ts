@@ -17,7 +17,9 @@ import {
   Vector4,
 } from 'three'
 import { GlobeTexture, type GlobeView, type Paint } from '../globe'
-import { planets, rings, type Disc } from './layout'
+import type { Disc } from './layout'
+import { bodyIds, rings, tilt } from './catalog'
+import { illustrated, shape, surfaces } from './surfaces'
 import { smooth, type BodyId, type Navigation } from './navigation'
 import {
   vertex,
@@ -29,6 +31,7 @@ import {
 } from './shaders'
 
 const atmosphere: Partial<Record<BodyId, number[]>> = {
+  titan: [1, 0.63, 0.29],
   sun: [1, 0.43, 0.095],
   earth: [0.19, 0.53, 1],
   mars: [0.78, 0.34, 0.2],
@@ -41,6 +44,7 @@ const atmosphere: Partial<Record<BodyId, number[]>> = {
 const low = new SphereGeometry(1, 32, 20)
 const high = new SphereGeometry(1, 192, 128)
 const plane = new PlaneGeometry(2, 2)
+const thinRing = new RingGeometry(1.84, 1.91, 160)
 const ring = new RingGeometry(1.2, 2.32, 256)
 const toEquator = new Quaternion().setFromAxisAngle(
   new Vector3(1, 0, 0),
@@ -91,13 +95,20 @@ export class Body {
   private detail?: Texture
   private readonly sun = new Vector3()
   private readonly axis = new Vector3()
+  private model?: SphereGeometry
   private readonly clock = { value: 0 }
 
   constructor(
     readonly id: BodyId,
     bands: Texture,
     private refresh: () => void,
+    private reliefMap: () => Texture,
   ) {
+    const [mineral, deposit, terrain] = illustrated(id)
+      ? surfaces[id]
+      : [0, 0, -1]
+    const pigment = (hex: number) =>
+      new Vector3(hex >> 16, (hex >> 8) & 255, hex & 255).divideScalar(255)
     const air = new Vector3(...(atmosphere[id] ?? [0, 0, 0]))
     this.globe = new Mesh(
       low,
@@ -110,6 +121,27 @@ export class Body {
               ? sunFragment
               : planetFragment,
         uniforms: {
+          mineral: { value: pigment(mineral) },
+          deposit: { value: pigment(deposit) },
+          terrain: { value: terrain },
+          seed: { value: bodyIds.indexOf(id) * 0.873 },
+          detail: { value: 1 },
+          storm: {
+            value:
+              id === 'jupiter'
+                ? 1
+                : id === 'saturn'
+                  ? 0.59
+                  : id === 'venus'
+                    ? 0.52
+                    : id === 'neptune'
+                      ? 0.49
+                      : id === 'uranus'
+                        ? 0.29
+                        : id === 'mars'
+                          ? 0.08
+                          : 0,
+          },
           atlas: { value: null },
           center: { value: null },
           bounds: { value: null },
@@ -121,9 +153,24 @@ export class Body {
           air: { value: air },
           bands: { value: bands },
           ringShadow: { value: id === 'saturn' ? 1 : 0 },
-          relief: { value: ['mercury', 'moon', 'mars'].includes(id) ? 2.4 : 0 },
+          relief: {
+            value: ['mercury', 'moon', 'mars'].includes(id)
+              ? 2.4
+              : illustrated(id) && id !== 'titan'
+                ? 1.35
+                : 0,
+          },
           flow: {
-            value: id === 'jupiter' ? 0.0015 : id === 'venus' ? 0.0025 : 0,
+            value:
+              id === 'jupiter'
+                ? 0.018
+                : id === 'saturn'
+                  ? 0.008
+                  : id === 'venus'
+                    ? 0.007
+                    : id === 'neptune' || id === 'uranus'
+                      ? 0.005
+                      : 0,
           },
         },
       }),
@@ -143,6 +190,7 @@ export class Body {
             sun: { value: this.sun },
             tint: { value: air },
             size: { value: 1 },
+            compact: { value: 0 },
             corona: { value: id === 'sun' },
           },
         }),
@@ -151,7 +199,7 @@ export class Body {
     }
     if (rings(id)) {
       this.band = new Mesh(
-        ring,
+        id === 'haumea' ? thinRing : ring,
         new ShaderMaterial({
           vertexShader: vertex,
           fragmentShader: ringFragment,
@@ -161,7 +209,7 @@ export class Body {
           uniforms: {
             bands: { value: bands },
             sunLocal: { value: new Vector3() },
-            faint: { value: id === 'uranus' },
+            faint: { value: id !== 'saturn' },
           },
         }),
       )
@@ -172,6 +220,7 @@ export class Body {
   // Keep a small mipmapped preview on the GPU for the orbit view. The
   // original map is only uploaded while the body occupies a large area.
   private surface(large: boolean) {
+    if (illustrated(this.id)) return this.reliefMap()
     if (!this.preview) {
       const canvas = document.createElement('canvas')
       canvas.width = 512
@@ -214,29 +263,33 @@ export class Body {
     this.group.position.copy(position)
     this.group.scale.setScalar(radius)
     this.group.visible = true
-    this.globe.geometry = pixels > 65 ? high : low
+    if (!this.model && pixels > 18) this.model = shape(this.id)
+    this.globe.geometry = this.model ?? (pixels > 65 ? high : low)
     this.sun.copy(light)
-    this.clock.value = nav.time
+    this.clock.value = nav.weather
     const { id, globe } = this
     const uniforms = globe.material.uniforms
     if (id === 'earth') {
       uniforms.atlas.value = earth.update(view, paint)
       uniforms.center.value = earth.center
       uniforms.bounds.value = earth.bounds
-      uniforms.geography.value = 1 - smooth(0, 1.3, nav.distance)
+      uniforms.geography.value =
+        nav.target === 'earth' ? nav.approach : 1 - smooth(0, 1.3, nav.distance)
     } else {
+      uniforms.detail.value = smooth(10, 52, pixels)
       if (pixels < 115) this.releaseDetail()
       uniforms.surface.value = this.surface(pixels >= 115)
-      const tilt = id === 'moon' || id === 'sun' ? 0 : planets[id].tilt
+      const obliquity = tilt(id)
       const spin =
         id === 'moon'
           ? (nav.time * 2 * Math.PI) / 53
           : nav.time * (id === 'venus' || id === 'uranus' ? -0.022 : 0.043)
-      const [x, y] = nav.target === id ? nav.rotation : [0, 0]
+      const [x, y] =
+        nav.target === id ? [nav.detail.yaw, nav.detail.tilt] : [0, 0]
       globe.rotation.set(
         (rings(id) ? 0.39 : 0.21) + y,
         x,
-        tilt,
+        obliquity,
         id === 'uranus' ? 'ZXY' : 'XYZ',
       )
       this.axis.set(0, 1, 0).applyQuaternion(globe.quaternion)
@@ -246,11 +299,13 @@ export class Body {
           .copy(light)
           .applyQuaternion(this.band.quaternion.clone().invert())
       }
-      globe.rotateY(spin + (id === 'jupiter' ? -0.91 : -Math.PI / 2))
+      globe.rotateY(spin + (id === 'jupiter' ? -0.47 : -Math.PI / 2))
     }
     if (this.halo) {
       this.halo.visible = radius < 1.6
-      const size = id === 'sun' ? 3.7 : 1.28
+      const compact = nav.comparison ? 0.55 : 1 - smooth(0, 0.9, nav.approach)
+      this.halo.material.uniforms.compact.value = compact
+      const size = id === 'sun' ? 3.7 - 2.35 * compact : 1.28
       this.halo.scale.setScalar(size)
       this.halo.material.uniforms.size.value = size
     }

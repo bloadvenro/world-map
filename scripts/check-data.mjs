@@ -50,10 +50,28 @@ console.log('195 countries matched to geometry, flags and recordings.')
 const bodies = Object.keys(
   JSON.parse(await readFile('src/bodies.json', 'utf8')),
 )
-assert.equal(bodies.length, 10)
+assert.equal(bodies.length, 35)
+const recordings = [
+  ...bodies,
+  'compare-earth',
+  'compare-jupiter',
+  'compare-sun',
+  'compare-giants',
+]
+const textures = [
+  'sun',
+  'mercury',
+  'venus',
+  'moon',
+  'mars',
+  'jupiter',
+  'saturn',
+  'uranus',
+  'neptune',
+]
 for (const file of [
-  ...bodies.map((id) => 'space-voice/' + id + '.mp3'),
-  ...bodies.filter((id) => id !== 'earth').map((id) => 'space/' + id + '.jpg'),
+  ...recordings.map((id) => 'space-voice/' + id + '.mp3'),
+  ...textures.map((id) => 'space/' + id + '.jpg'),
   'space/sky.jpg',
   'space/rings.png',
 ]) {
