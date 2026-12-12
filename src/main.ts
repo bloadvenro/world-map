@@ -61,16 +61,31 @@ async function start() {
   })
   const modes = byId('view-mode')
   const quiz = byId('quiz')
-  const startQuiz = createQuiz([...countries.values()], (code) =>
-    pronounce(code, false),
+  const back = byId('back-to-quiz')
+  const startQuiz = createQuiz(
+    [...countries.values()],
+    (code) => pronounce(code, false),
+    (country) => {
+      switchMode('map')
+      back.hidden = false
+      choose(country)
+      view.showCountry(country)
+      back.focus()
+    },
   )
+  back.onclick = () => {
+    switchMode('quiz')
+    byId('answer').focus()
+  }
   modes.hidden = false
   modes.addEventListener('click', (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>(
       'button',
     )
-    if (!button) return
-    const playing = button.value === 'quiz'
+    if (button) switchMode(button.value)
+  })
+  function switchMode(mode: string) {
+    const playing = mode === 'quiz'
     const wasPlaying = !quiz.hidden
     if (playing !== wasPlaying) {
       byId('notice').hidden = true
@@ -81,23 +96,26 @@ async function start() {
       select.hidden = playing
       byId('markers').hidden = playing
       quiz.hidden = !playing
-      if (playing) startQuiz()
+      if (playing) {
+        back.hidden = true
+        startQuiz()
+      }
     }
     if (!playing) {
-      view.setGlobe(button.value === 'globe')
+      view.setGlobe(mode === 'globe')
       // Retire the previous mode's hit targets before the next animation frame.
       markers.draw(view)
     }
     nearby.hidden = true
     for (const choice of modes.querySelectorAll('button'))
-      choice.setAttribute('aria-pressed', String(choice === button))
+      choice.setAttribute('aria-pressed', String(choice.value === mode))
     canvas.setAttribute(
       'aria-label',
       view.globe
         ? 'Глобус. Стрелки вращают Землю, плюс и минус меняют масштаб.'
         : 'Карта мира. Стрелки перемещают карту, плюс и минус меняют масштаб.',
     )
-  })
+  }
   new ResizeObserver(() => {
     view.resize()
     nearby.hidden = true
@@ -175,6 +193,7 @@ async function start() {
     const target = e.target as Element
     const btn = target.closest<HTMLButtonElement>('.mark')
     if ((target !== canvas && !btn) || e.button !== 0) return
+    view.stopTour()
     const p: Point = [e.clientX, e.clientY]
     if (!points.size) {
       origin = p

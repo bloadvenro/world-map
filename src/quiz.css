@@ -218,3 +218,51 @@
   #answers button { gap: 5px; font-size: 16px; }
   #answer { justify-self: center; min-height: 44px; font-size: 20px; }
 }
+
+.quiz-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+#show-country, #back-to-quiz {
+  background: #246db7;
+  color: white;
+  box-shadow: 0 5px #164c88;
+  font-weight: 900;
+  border-radius: 20px;
+  padding: 8px 14px;
+}
+#show-country {
+  width: min(100%, 330px);
+  margin-bottom: 8px;
+}
+#show-country, #show-country:not([hidden]) + #answer {
+  font-size: clamp(16px, 3vw, 22px);
+}
+#back-to-quiz {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(var(--bottom) + 5px);
+  right: var(--right);
+  font-size: 18px;
+  height: 50px;
+}
+#show-country:hover, #back-to-quiz:hover {
+  background: #17599e;
+}
+@media (max-width: 760px) {
+  #atlas:has(#back-to-quiz:not([hidden])) #selection {
+    bottom: calc(var(--bottom) + 68px);
+  }
+  #back-to-quiz {
+    left: var(--left);
+    width: calc(100% - var(--left) - var(--right));
+  }
+}
+@media (min-width: 560px) and (max-height: 500px) {
+  .quiz-actions { grid-column: 2; }
+  #show-country, #show-country:not([hidden]) + #answer {
+    font-size: 16px;
+    padding: 4px;
+  }
+}

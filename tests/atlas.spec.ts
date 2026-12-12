@@ -425,6 +425,9 @@ test('flag quiz previews names, checks only on submit and keeps the round across
     const name = await select.locator(`option[value="${code}"]`).innerText()
     return { src, code, name }
   }
+  const show = page.getByRole('button', { name: 'Показать на карте' })
+  const back = page.getByRole('button', { name: 'Вернуться к квизу' })
+  await expect(show).toBeHidden()
   const first = await question()
   const options = page.locator('#answers button')
   const submit = page.locator('#answer')
@@ -444,7 +447,22 @@ test('flag quiz previews names, checks only on submit and keeps the round across
   await expect(page.locator('#answers .correct')).toHaveText(first.name)
   await expect(page.locator('#feedback')).toContainText(first.name)
   await expect(page.locator('body')).not.toHaveAttribute('data-sequence', /population/)
+  const wrong = await page.locator('#answers .wrong').innerText()
+  await show.click()
+  await expect(page.locator('#chosen-name')).toHaveText(first.name)
+  await expect(page.locator('#chosen-flag')).toHaveAttribute('src', first.src)
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-playing',
+    'population/' + first.code + '.mp3',
+    { timeout: 10000 },
+  )
+  await page.locator('#dismiss').click()
+  await back.click()
+  await expect(page.locator('#answers .wrong')).toHaveText(wrong)
+  await expect(page.locator('#answers .correct')).toHaveText(first.name)
+  await expect(flag).toHaveAttribute('src', first.src)
   await submit.click()
+  await expect(show).toBeHidden()
   await expect(flag).not.toHaveAttribute('src', first.src)
   await expect(submit).toBeDisabled()
   const next = await question()
@@ -456,6 +474,12 @@ test('flag quiz previews names, checks only on submit and keeps the round across
   await submit.click()
   await expect(page.locator('#feedback')).toContainText('Верно')
   await expect(page.locator('#answers .wrong')).toHaveCount(0)
+  await show.click()
+  await expect(page.locator('[value="map"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('#chosen-name')).toHaveText(next.name)
+  await back.click()
+  await expect(flag).toHaveAttribute('src', next.src)
+  await expect(page.locator('#feedback')).toContainText('Верно')
   await page.getByRole('button', { name: 'Карта', exact: true }).click()
   await expect(select).toBeVisible()
 })

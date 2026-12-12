@@ -111,7 +111,9 @@ export class Atlas {
     return this.selection
   }
   set selected(code: string) {
+    this.stopTour()
     if (this.selection !== code) this.sphere?.invalidate()
+    this.highlighted = undefined
     this.selection = code
   }
   private frame = 0
@@ -217,7 +219,57 @@ export class Atlas {
     }
   }
 
+  private tourFrame = 0
+  private pulse = 0
+  private highlighted?: Country
+
+  stopTour() {
+    cancelAnimationFrame(this.tourFrame)
+    this.pulse = 0
+    this.tourFrame = 0
+  }
+
+  showCountry(country: Country) {
+    this.stopTour()
+    this.highlighted = country
+    // Fit the main landmass without zooming out to distant territories.
+    const land = this.overview.land.find((item) => item.country === country)!
+    const area = (b: Box) => (b[2] - b[0]) * (b[3] - b[1])
+    const { b } = land.pieces.reduce((a, p) => area(a.b) > area(p.b) ? a : p)
+    const scale = Math.min(
+      this.width * 0.55 / (b[2] - b[0]),
+      this.height * 0.42 / (b[3] - b[1]),
+    )
+    const zoom = clamp(scale / this.baseScale, 1, MAX_PREVIEW_ZOOM)
+    const [x, y] = zoom === MAX_PREVIEW_ZOOM
+      ? country.anchor
+      : [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]
+    const offset = wrap(this.center[0] - x)
+    const start = performance.now()
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const animate = (now: number) => {
+      const t = reduced ? 1 : clamp((now - start) / 1000, 0, 1)
+      const remaining = (1 - t) ** 3
+      this.zoom = zoom ** (t * t * (3 - 2 * t))
+      this.center = [x + offset * remaining, y * (1 - remaining)]
+      this.constrain()
+      this.viewChanged()
+      if (t < 1) this.tourFrame = requestAnimationFrame(animate)
+      else if (!reduced) this.tourFrame = requestAnimationFrame(pulse)
+    }
+    const pulse = (now: number) => {
+      const elapsed = now - start - 1000
+      if (elapsed < 3000) {
+        this.pulse = Math.sin(Math.PI * elapsed / 1000) ** 2
+        this.tourFrame = requestAnimationFrame(pulse)
+      } else this.stopTour()
+      this.refresh()
+    }
+    animate(start)
+  }
+
   setGlobe(enabled: boolean) {
+    this.stopTour()
     this.globe = enabled
     if (enabled) this.sphere ??= new GlobeRenderer(() => this.refresh())
     this.constrain()
@@ -311,6 +363,7 @@ export class Atlas {
     this.center[1] = clamp(this.center[1], -limit, limit)
   }
   pan(dx: number, dy: number) {
+    this.stopTour()
     this.center[0] -=
       dx /
       (this.scale *
@@ -322,6 +375,7 @@ export class Atlas {
     this.viewChanged()
   }
   transform(from: Point, to: Point, zoom: number) {
+    this.stopTour()
     if (this.globe) {
       const anchor = globeWorld(this, from)
       this.zoom = clamp(zoom, 1, MAX_ZOOM)
@@ -488,15 +542,27 @@ export class Atlas {
         ctx.translate(screenX(k * 360), this.project([0, 0])[1])
         ctx.scale(scale, scale)
         ctx.lineJoin = 'round'
+        const accent = this.highlighted ? 2 + this.pulse * 5 : 0
         for (const { path } of chosen.pieces) {
           ctx.strokeStyle = '#16394f'
-          ctx.lineWidth = 4 / scale
+          ctx.lineWidth = (4 + accent) / scale
           ctx.stroke(path)
-          ctx.strokeStyle = '#ffcf67'
-          ctx.lineWidth = 2 / scale
+          ctx.strokeStyle = this.highlighted ? '#ffda23' : '#ffcf67'
+          ctx.lineWidth = (2 + accent) / scale
           ctx.stroke(path)
           ctx.fillStyle = 'rgba(255,226,139,.16)'
           ctx.fill(path, 'evenodd')
+        }
+        if (this.highlighted && this.highlighted.markerSize * scale < 30) {
+          const [x, y] = this.highlighted.anchor
+          ctx.beginPath()
+          ctx.arc(x, y, (23 + 6 * this.pulse) / scale, 0, Math.PI * 2)
+          ctx.lineWidth = 7 / scale
+          ctx.strokeStyle = '#16394f'
+          ctx.stroke()
+          ctx.lineWidth = 4 / scale
+          ctx.strokeStyle = '#ffda23'
+          ctx.stroke()
         }
         ctx.restore()
       }

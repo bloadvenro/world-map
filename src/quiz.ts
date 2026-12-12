@@ -13,7 +13,12 @@ function shuffled<T>(items: T[]) {
 // These flags look nearly identical in the atlas's standard 4:3 format.
 const lookalikes = [['id', 'mc'], ['td', 'ro'], ['nl', 'lu']]
 
-export function createQuiz(countries: Country[], speak: (code: string) => void) {
+export function createQuiz(
+  countries: Country[],
+  speak: (code: string) => void,
+  showCountry: (country: Country) => void,
+) {
+  const show = document.querySelector<HTMLButtonElement>('#show-country')!
   const flag = document.querySelector<HTMLImageElement>('#quiz-flag')!
   const answers = document.querySelector<HTMLElement>('#answers')!
   const template = document.querySelector<HTMLTemplateElement>('#option')!
@@ -39,6 +44,7 @@ export function createQuiz(countries: Country[], speak: (code: string) => void) 
     feedback.textContent = ''
     action.textContent = 'Ответить'
     action.disabled = true
+    show.hidden = true
     answers.replaceChildren()
     const buttons = options.map((country) => {
       const button = template.content.firstElementChild!.cloneNode(true) as HTMLButtonElement
@@ -62,6 +68,8 @@ export function createQuiz(countries: Country[], speak: (code: string) => void) 
       feedback.textContent = selected === correct
         ? 'Верно! Молодец!'
         : 'Правильный ответ — ' + target.name
+      show.hidden = false
+      show.onclick = () => showCountry(target)
       action.textContent = 'Следующий флаг →'
       action.onclick = () => {
         next()

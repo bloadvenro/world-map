@@ -58,7 +58,10 @@
           </div>
           <div id="answers" role="group" aria-label="Варианты ответа"></div>
           <div id="feedback" role="status"></div>
-          <button id="answer" disabled>Ответить</button>
+          <div class="quiz-actions">
+            <button id="show-country" hidden>Показать на карте</button>
+            <button id="answer" disabled>Ответить</button>
+          </div>
         </div>
         <template id="option">
           <button aria-pressed="false">
@@ -94,6 +97,7 @@
           ×
         </button>
       </section>
+      <button id="back-to-quiz" hidden>← Вернуться к квизу</button>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
