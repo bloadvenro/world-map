@@ -409,3 +409,53 @@ test.describe('touch', () => {
     await expect(page.locator('#chosen-flag')).toBeHidden()
   })
 })
+
+test('flag quiz previews names, checks only on submit and keeps the round across modes', async ({
+  page,
+}) => {
+  await observeAudio(page)
+  await openMap(page)
+  const quiz = page.getByRole('button', { name: 'Квиз' })
+  await quiz.click()
+  const flag = page.locator('#quiz-flag')
+  const select = page.locator('#keyboard-country')
+  async function question() {
+    const src = (await flag.getAttribute('src'))!
+    const code = src.split('/').pop()!.slice(0, 2)
+    const name = await select.locator(`option[value="${code}"]`).innerText()
+    return { src, code, name }
+  }
+  const first = await question()
+  const options = page.locator('#answers button')
+  const submit = page.locator('#answer')
+  await expect(submit).toBeDisabled()
+  await expect(options).toHaveCount(4)
+  expect(new Set(await options.allTextContents()).size).toBe(4)
+  await options.getByText(first.name, { exact: true }).click()
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-ended',
+    'voice/' + first.code + '.mp3',
+  )
+  await page.locator('#answers button[aria-pressed=false]').first().click()
+  await expect(page.locator('#feedback')).toBeEmpty()
+  await expect(page.locator('#answers .correct')).toHaveCount(0)
+  await submit.click()
+  await expect(page.locator('#answers .wrong')).toBeDisabled()
+  await expect(page.locator('#answers .correct')).toHaveText(first.name)
+  await expect(page.locator('#feedback')).toContainText(first.name)
+  await expect(page.locator('body')).not.toHaveAttribute('data-sequence', /population/)
+  await submit.click()
+  await expect(flag).not.toHaveAttribute('src', first.src)
+  await expect(submit).toBeDisabled()
+  const next = await question()
+  await page.getByRole('button', { name: 'Глобус' }).click()
+  await expect(flag).toBeHidden()
+  await quiz.click()
+  await expect(flag).toHaveAttribute('src', next.src)
+  await options.getByText(next.name, { exact: true }).click()
+  await submit.click()
+  await expect(page.locator('#feedback')).toContainText('Верно')
+  await expect(page.locator('#answers .wrong')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Карта', exact: true }).click()
+  await expect(select).toBeVisible()
+})

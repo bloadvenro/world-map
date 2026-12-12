@@ -1,4 +1,5 @@
 import './style.css'
+import { createQuiz } from './quiz'
 import { Atlas, readAtlas, type Country, type Point } from './atlas'
 import { Markers } from './markers'
 import catalog from './countries.json'
@@ -22,7 +23,7 @@ function stopSpeech() {
   player.pause()
 }
 
-function pronounce(code: string) {
+function pronounce(code: string, withPopulation = true) {
   stopSpeech()
   const id = speechId
   function play(directory: 'voice' | 'population') {
@@ -32,10 +33,12 @@ function pronounce(code: string) {
         notice('Запись не воспроизвелась. Можно попробовать ещё раз.')
     })
   }
-  player.onended = () => {
-    if (id !== speechId || !player.ended || player.error) return
-    player.onended = null
-    play('population')
+  if (withPopulation) {
+    player.onended = () => {
+      if (id !== speechId || !player.ended || player.error) return
+      player.onended = null
+      play('population')
+    }
   }
   play('voice')
 }
@@ -57,13 +60,34 @@ async function start() {
     )
   })
   const modes = byId('view-mode')
+  const quiz = byId('quiz')
+  const startQuiz = createQuiz([...countries.values()], (code) =>
+    pronounce(code, false),
+  )
   modes.hidden = false
   modes.addEventListener('click', (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>(
       'button',
     )
     if (!button) return
-    view.setGlobe(button.value === 'globe')
+    const playing = button.value === 'quiz'
+    const wasPlaying = !quiz.hidden
+    if (playing !== wasPlaying) {
+      byId('notice').hidden = true
+      points.clear()
+      view.settle()
+      closeCard()
+      canvas.inert = playing
+      select.hidden = playing
+      byId('markers').hidden = playing
+      quiz.hidden = !playing
+      if (playing) startQuiz()
+    }
+    if (!playing) {
+      view.setGlobe(button.value === 'globe')
+      // Retire the previous mode's hit targets before the next animation frame.
+      markers.draw(view)
+    }
     nearby.hidden = true
     for (const choice of modes.querySelectorAll('button'))
       choice.setAttribute('aria-pressed', String(choice === button))
@@ -259,7 +283,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     const registration = await navigator.serviceWorker.register('./sw.js')
     if (!registration.active) {
       await navigator.serviceWorker.ready
-      notice('Карта доступна без интернета')
+      if (byId('quiz').hidden) notice('Карта доступна без интернета')
     }
   }
   window.addEventListener('load', () => {

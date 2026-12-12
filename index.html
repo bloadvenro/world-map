@@ -17,7 +17,7 @@
     <link rel="manifest" href="./manifest.webmanifest" />
   </head>
   <body>
-    <main id="atlas" aria-label="Интерактивная карта мира">
+    <main id="atlas" aria-label="Атлас флагов">
       <canvas
         id="map"
         tabindex="0"
@@ -30,7 +30,7 @@
       >
         <option value="">Выберите страну</option>
       </select>
-      <div id="view-mode" role="group" aria-label="Вид карты" hidden>
+      <div id="view-mode" role="group" aria-label="Режим игры" hidden>
         <button type="button" value="map" aria-label="Карта" title="Карта" aria-pressed="true">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="m2.5 5.5 6-2.5 7 2.5 6-2.5v15.5l-6 2.5-7-2.5-6 2.5zM8.5 3v15.5m7-13V21"/>
@@ -43,7 +43,33 @@
             <path d="M2.6 12h18.8M4.5 6.4q7.5 3.5 15 0M4.5 17.6q7.5-3.5 15 0"/>
           </svg>
         </button>
+        <button type="button" value="quiz" aria-label="Квиз" title="Угадай флаг" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 21V4q3-2 7 0t8 0v11q-4 2-8 0t-7 0"/>
+            <path d="M11 8a1.6 1.6 0 1 1 2.4 1.4q-.8.4-.8 1.2m0 2h.01"/>
+          </svg>
+        </button>
       </div>
+      <section id="quiz" aria-labelledby="question" hidden>
+        <div class="round">
+          <h1 id="question">Чей это флаг?</h1>
+          <div class="flag-frame">
+            <img id="quiz-flag" alt="Угадай страну по флагу" />
+          </div>
+          <div id="answers" role="group" aria-label="Варианты ответа"></div>
+          <div id="feedback" role="status"></div>
+          <button id="answer" disabled>Ответить</button>
+        </div>
+        <template id="option">
+          <button aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
+              <path d="M16 9q2 3 0 6m3-9q5 6 0 12"/>
+            </svg>
+            <span></span>
+          </button>
+        </template>
+      </section>
       <div id="markers" aria-label="Малые страны"></div>
       <aside id="notice" class="panel" role="status" hidden></aside>
       <section id="nearby" class="panel" aria-label="Страны рядом" hidden>
