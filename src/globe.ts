@@ -149,46 +149,28 @@ function makeStars() {
 
 interface Raster {
   bounds: Box
-  pixels: ImageData
+  canvas: HTMLCanvasElement
   zoom: number
 }
-type Paint = (ctx: CanvasRenderingContext2D, bounds: Box, scale: number) => void
+export type Paint = (
+  ctx: CanvasRenderingContext2D,
+  bounds: Box,
+  scale: number,
+) => void
 
-// Only the globe's visible disc is sampled. A padded regional texture keeps
-// the original SVG flags legible up close without allocating a planet-sized bitmap.
-export class GlobeRenderer {
-  private surface = document.createElement('canvas')
-  private surfaceCtx = this.surface.getContext('2d')!
+// A padded regional texture preserves small SVG flags at high zoom. Each
+// renderer owns one reusable canvas. A new raster signals an upload/readback.
+export class GlobeTexture {
   private scratch = document.createElement('canvas')
-  private scratchCtx = this.scratch.getContext('2d', {
-    willReadFrequently: true,
-  })!
-  private buffer?: ImageData
   private overview?: Raster
   private region?: Raster
 
-  private stars = makeStars()
-  private moon = new Image()
-
   constructor(refresh: () => void) {
-    this.surface.addEventListener('contextrestored', refresh)
     this.scratch.addEventListener('contextrestored', () => {
       this.invalidate()
       refresh()
     })
-    this.moon.onload = refresh
-    this.moon.src = moonUrl
   }
-
-  moonCovers(v: GlobeView, point: Point) {
-    if (!this.moon.naturalWidth) return false
-    const disc = moonDisc(v, cameraRotation(v.center)(moonPosition))
-    return (
-      !!disc?.front &&
-      Math.hypot(point[0] - disc.x, point[1] - disc.y) <= disc.radius
-    )
-  }
-
   invalidate() {
     this.overview = this.region = undefined
   }
@@ -200,21 +182,23 @@ export class GlobeRenderer {
     zoom: number,
     paint: Paint,
   ): Raster {
-    const ctx = this.scratchCtx
-    if (this.scratch.width !== width) this.scratch.width = width
-    if (this.scratch.height !== height) this.scratch.height = height
+    const canvas = this.scratch
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')!
     const [west, north, east, south] = bounds
     const sx = width / (east - west)
     const sy = height / (south - north)
     ctx.setTransform(sx, 0, 0, sy, -west * sx, -north * sy)
     paint(ctx, bounds, Math.min(sx, sy))
-    return { bounds, pixels: ctx.getImageData(0, 0, width, height), zoom }
+    return { bounds, canvas, zoom }
   }
 
-  private texture(v: GlobeView, paint: Paint) {
+  texture(v: GlobeView, paint: Paint) {
     const r = globeRadius(v)
     const chord = Math.hypot(v.width, v.height) / (2 * r)
     if (v.zoom <= 4 || chord >= 0.85) {
+      this.region = undefined
       return (this.overview ??= this.raster(
         [-180, -90, 180, 90],
         2048,
@@ -223,6 +207,7 @@ export class GlobeRenderer {
         paint,
       ))
     }
+    this.overview = undefined
     const [lng, lat] = v.center
     const dy = Math.asin(chord) / rad
     const dx =
@@ -263,6 +248,38 @@ export class GlobeRenderer {
       paint,
     ))
   }
+}
+
+// Canvas fallback for browsers without WebGL 2.
+export class GlobeRenderer {
+  private surface = document.createElement('canvas')
+  private surfaceCtx = this.surface.getContext('2d')!
+  private buffer?: ImageData
+  private source: GlobeTexture
+  private raster?: Raster
+  private pixels?: ImageData
+  private stars = makeStars()
+  private moon = new Image()
+
+  constructor(refresh: () => void) {
+    this.surface.addEventListener('contextrestored', refresh)
+    this.source = new GlobeTexture(refresh)
+    this.moon.onload = refresh
+    this.moon.src = moonUrl
+  }
+
+  moonCovers(v: GlobeView, point: Point) {
+    if (!this.moon.naturalWidth) return false
+    const disc = moonDisc(v, cameraRotation(v.center)(moonPosition))
+    return (
+      !!disc?.front &&
+      Math.hypot(point[0] - disc.x, point[1] - disc.y) <= disc.radius
+    )
+  }
+
+  invalidate() {
+    this.source.invalidate()
+  }
 
   draw(
     ctx: CanvasRenderingContext2D,
@@ -298,10 +315,16 @@ export class GlobeRenderer {
       this.buffer = this.surfaceCtx.createImageData(sw, sh)
     }
     const out = this.buffer.data
-    const {
-      pixels,
-      bounds: [west, north, east, south],
-    } = this.texture(v, paint)
+    const raster = this.source.texture(v, paint)
+    if (raster !== this.raster || !this.pixels) {
+      this.raster = raster
+      const { canvas } = raster
+      this.pixels = canvas
+        .getContext('2d')!
+        .getImageData(0, 0, canvas.width, canvas.height)
+    }
+    const pixels = this.pixels
+    const [west, north, east, south] = raster.bounds
     const sx = pixels.width / (east - west),
       sy = pixels.height / (south - north)
     const c = v.center[1] * rad,

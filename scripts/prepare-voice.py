@@ -1,4 +1,4 @@
-"""Render Russian country names or population recordings offline. Requires PyTorch and ffmpeg.
+"""Render Russian country and celestial names or population recordings offline. Requires PyTorch and ffmpeg.
 
 Pass the local Silero v5_cis_base_nostress.pt model as the first argument.
 The website uses the finished MP3s and does not need the synthesis model.
@@ -60,17 +60,32 @@ def render(model, text, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path)
-    parser.add_argument("--population", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--space", action="store_true", help="Render the names of celestial bodies")
+    mode.add_argument("--population", action="store_true",
                         help="Render the population figures instead of country names")
     args = parser.parse_args()
     with args.model.open("rb") as model_file:
         if hashlib.file_digest(model_file, "sha256").hexdigest() != MODEL_SHA256:
             parser.error("Model checksum differs from the verified voice model")
-    phrases = population_phrases() if args.population else spoken_names()
+    if args.space:
+        phrases = {
+            "sun": "С+олнце", "mercury": "Мерк+урий", "venus": "Вен+ера",
+            "earth": "Земл+я", "moon": "Лун+а", "mars": "М+арс",
+            "jupiter": "Юп+итер", "saturn": "Сат+урн",
+            "uranus": "Ур+ан", "neptune": "Непт+ун",
+        }
+        if {k: v.replace("+", "") for k, v in phrases.items()} != json.loads(
+                (ROOT / "src/bodies.json").read_text()):
+            raise ValueError("Check the pronunciation of the celestial names")
+        dest = Path("public/space-voice")
+    else:
+        phrases = population_phrases() if args.population else spoken_names()
+        dest = Path("public") / ("population" if args.population else "voice")
     torch.manual_seed(42)
     torch.set_num_threads(3)
     model = torch.package.PackageImporter(str(args.model)).load_pickle("tts_models", "model")
-    dest = ROOT / "public" / ("population" if args.population else "voice")
+    dest = ROOT / dest
     with tempfile.TemporaryDirectory(dir=ROOT) as work:
         for i, (code, text) in enumerate(phrases.items(), start=1):
             render(model, text, Path(work) / f"{code}.mp3")

@@ -46,3 +46,16 @@ for (const [directory, extension] of [
   )
 }
 console.log('195 countries matched to geometry, flags and recordings.')
+
+const bodies = Object.keys(
+  JSON.parse(await readFile('src/bodies.json', 'utf8')),
+)
+assert.equal(bodies.length, 10)
+for (const file of [
+  ...bodies.map((id) => 'space-voice/' + id + '.mp3'),
+  ...bodies.filter((id) => id !== 'earth').map((id) => 'space/' + id + '.jpg'),
+  'space/sky.jpg',
+  'space/rings.png',
+]) {
+  assert.ok((await readFile('public/' + file)).length > 0, file)
+}

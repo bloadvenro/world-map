@@ -5,6 +5,7 @@ import {
   globeRadius,
   globeWorld,
 } from './globe'
+import type { SolarScene } from './space/scene'
 import catalog from './countries.json'
 
 export type Point = [number, number]
@@ -106,13 +107,59 @@ export class Atlas {
   center: Point = [20, 0]
   globe = false
   private sphere?: GlobeRenderer
+  private solar?: SolarScene
+  private geographicCenter?: Point
+  private loadingSpace = false
+  private suspended = false
+  private readonly spaceCanvas = document.getElementById(
+    'space',
+  ) as HTMLCanvasElement
+
+  get space() {
+    return this.globe && !this.suspended && !this.solar?.lost
+      ? this.solar
+      : undefined
+  }
+
+  suspend(value: boolean) {
+    this.suspended = value
+    this.solar?.nav.interrupt()
+    this.refresh()
+  }
+
+  private async loadSpace() {
+    if (this.solar || this.loadingSpace) return
+    this.loadingSpace = true
+    try {
+      const context = this.spaceCanvas.getContext('webgl2', {
+        alpha: false,
+        antialias: true,
+      })
+      if (!context) return
+      const { SolarScene } = await import('./space/scene')
+      this.solar = new SolarScene(this.spaceCanvas, context, () =>
+        this.refresh(),
+      )
+    } catch (error) {
+      console.warn('Не удалось запустить 3D, оставляем глобус Canvas.', error)
+    } finally {
+      this.loadingSpace = false
+      this.refresh()
+    }
+  }
+
+  private invalidateGlobe() {
+    this.sphere?.invalidate()
+    this.solar?.earth.source.invalidate()
+  }
   private selection = ''
   get selected() {
     return this.selection
   }
   set selected(code: string) {
     this.stopTour()
-    if (this.selection !== code) this.sphere?.invalidate()
+    this.space?.nav.rest()
+    if (this.selection !== code) this.invalidateGlobe()
     this.highlighted = undefined
     this.selection = code
   }
@@ -147,7 +194,7 @@ export class Atlas {
   }
 
   restoreLayers() {
-    this.sphere?.invalidate()
+    this.invalidateGlobe()
     this.resize(true)
   }
 
@@ -291,16 +338,38 @@ export class Atlas {
 
   setGlobe(enabled: boolean) {
     this.stopTour()
+    if (enabled !== this.globe) {
+      if (!enabled && this.geographicCenter) this.center = this.geographicCenter
+      this.geographicCenter = undefined
+      this.solar?.nav.reset()
+    }
     this.globe = enabled
     if (enabled) {
       this.sphere ??= new GlobeRenderer(() => this.refresh())
-      this.sphere.invalidate()
+      this.invalidateGlobe()
+      void this.loadSpace()
     } else this.checkPreview()
     this.constrain()
     this.viewChanged()
   }
 
+  globeHome() {
+    this.stopTour()
+    const start = performance.now()
+    const initial = this.zoom
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const shrink = (now: number) => {
+      const t = reduced ? 1 : clamp((now - start) / 900, 0, 1)
+      this.zoom = initial ** (1 - t * t * (3 - 2 * t))
+      this.viewChanged()
+      if (t < 1) this.tourFrame = requestAnimationFrame(shrink)
+      else this.stopTour()
+    }
+    shrink(start)
+  }
+
   focus(point: Point) {
+    this.space?.nav.reset()
     this.center = [...point]
     this.constrain()
     this.viewChanged()
@@ -309,7 +378,8 @@ export class Atlas {
   markerPoint(p: Point) {
     if (!this.globe) return this.project(p)
     const point = globeProject(this, p)
-    if (point && !this.sphere?.moonCovers(this, point)) return point
+    if (point && (this.space || !this.sphere?.moonCovers(this, point)))
+      return point
   }
 
   private paintGlobe = (
@@ -317,13 +387,15 @@ export class Atlas {
     bounds: Box,
     scale: number,
   ) => {
-    ctx.fillStyle = '#a5d6e2'
-    ctx.fillRect(
-      bounds[0],
-      bounds[1],
-      bounds[2] - bounds[0],
-      bounds[3] - bounds[1],
-    )
+    if (!this.space) {
+      ctx.fillStyle = '#a5d6e2'
+      ctx.fillRect(
+        bounds[0],
+        bounds[1],
+        bounds[2] - bounds[0],
+        bounds[3] - bounds[1],
+      )
+    }
     const fullWorld =
       bounds[0] === -180 &&
       bounds[1] === -90 &&
@@ -388,6 +460,11 @@ export class Atlas {
   }
   pan(dx: number, dy: number) {
     this.stopTour()
+    if (this.space?.nav.outside) {
+      this.space.nav.drag(dx, dy, Math.min(this.width, this.height))
+      this.refresh()
+      return
+    }
     this.center[0] -=
       dx /
       (this.scale *
@@ -401,6 +478,17 @@ export class Atlas {
   transform(from: Point, to: Point, zoom: number) {
     this.stopTour()
     if (this.globe) {
+      const nav = this.space?.nav
+      if (nav && (nav.outside || zoom < 1)) {
+        if (zoom === this.zoom && nav.outside) {
+          this.pan(to[0] - from[0], to[1] - from[1])
+          return
+        }
+        zoom = nav.zoom(zoom)
+        this.zoom = clamp(zoom, 1, MAX_ZOOM)
+        this.viewChanged()
+        return
+      }
       const anchor = globeWorld(this, from)
       this.zoom = clamp(zoom, 1, MAX_ZOOM)
       if (anchor && anchorGlobe(this, anchor, to)) this.viewChanged()
@@ -417,7 +505,11 @@ export class Atlas {
     this.viewChanged()
   }
   hit(p: Point) {
-    if (this.globe && this.sphere?.moonCovers(this, p)) return
+    if (
+      this.space?.nav.outside ||
+      (this.globe && !this.space && this.sphere?.moonCovers(this, p))
+    )
+      return
     const point = this.globe ? globeWorld(this, p) : this.world(p)
     if (!point) return
     const [lng, y] = point
@@ -463,7 +555,7 @@ export class Atlas {
     this.loadingDetail = true
     try {
       this.detail = await this.loadDetail()
-      this.sphere?.invalidate()
+      this.invalidateGlobe()
       this.refresh()
     } catch {
       // Keep the overview usable and retry after the next gesture.
@@ -474,9 +566,30 @@ export class Atlas {
 
   refresh() {
     if (this.frame) return
-    this.frame = requestAnimationFrame(() => {
+    this.frame = requestAnimationFrame((now) => {
       this.frame = 0
-      this.draw()
+      const space = this.space
+      if (this.spaceCanvas.hidden === !!space) {
+        this.spaceCanvas.hidden = !space
+        document.getElementById('space-ui')!.hidden = !space
+        document.getElementById('atlas')!.classList.toggle('cosmic', !!space)
+      }
+      if (
+        this.suspended ||
+        document.hidden ||
+        (this.globe && this.loadingSpace)
+      )
+        return
+      if (space) {
+        const nav = space.nav
+        const locked = this.zoom > 1 || !!this.selected
+        const dt = nav.tick(now, locked)
+        if (nav.outside) this.geographicCenter ??= [...this.center]
+        else this.geographicCenter = undefined
+        if (dt) this.center[0] = wrap(this.center[0] - 3 * dt)
+        space.draw(this, this.paintGlobe, now)
+        nav.schedule(locked, () => this.refresh())
+      } else this.draw()
       this.afterDraw()
     })
   }

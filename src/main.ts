@@ -1,4 +1,7 @@
 import './style.css'
+import './space.css'
+import names from './bodies.json'
+import type { BodyId, Navigation } from './space/navigation'
 import { createQuiz } from './quiz'
 import { Atlas, readAtlas, type Country, type Point } from './atlas'
 import { Markers } from './markers'
@@ -23,24 +26,27 @@ function stopSpeech() {
   player.pause()
 }
 
-function pronounce(code: string, withPopulation = true) {
+function pronounce(
+  code: string,
+  track: 'country' | 'name' | 'space' = 'country',
+) {
   stopSpeech()
   const id = speechId
-  function play(directory: 'voice' | 'population') {
+  function play(directory: 'voice' | 'population' | 'space-voice') {
     player.src = './' + directory + '/' + code + '.mp3'
     void player.play().catch((err: Error) => {
       if (id === speechId && err.name !== 'AbortError')
         notice('Запись не воспроизвелась. Можно попробовать ещё раз.')
     })
   }
-  if (withPopulation) {
+  if (track === 'country') {
     player.onended = () => {
       if (id !== speechId || !player.ended || player.error) return
       player.onended = null
       play('population')
     }
   }
-  play('voice')
+  play(track === 'space' ? 'space-voice' : 'voice')
 }
 
 async function start() {
@@ -51,20 +57,23 @@ async function start() {
   const select = byId<HTMLSelectElement>('keyboard-country')
   const nearby = byId('nearby')
   const view = new Atlas(canvas, overview, loadDetail, () => {
+    const nav = view.space?.nav
+    if (nav?.outside && view.selected) closeCard()
     markers.draw(view)
-    canvas.setAttribute(
-      'aria-description',
-      'Масштаб ' +
+    const description = nav?.outside
+      ? byId('space-title').textContent || 'Земля'
+      : 'Масштаб ' +
         view.zoom.toLocaleString('ru', { maximumFractionDigits: 2 }) +
-        '×',
-    )
+        '×'
+    if (canvas.getAttribute('aria-description') !== description)
+      canvas.setAttribute('aria-description', description)
   })
   const modes = byId('view-mode')
   const quiz = byId('quiz')
   const back = byId('back-to-quiz')
   const startQuiz = createQuiz(
     [...countries.values()],
-    (code) => pronounce(code, false),
+    (code) => pronounce(code, 'name'),
     (country) => {
       switchMode('map')
       back.hidden = false
@@ -88,6 +97,7 @@ async function start() {
     resetGesture()
     const playing = mode === 'quiz'
     const wasPlaying = !quiz.hidden
+    if (view.space?.nav.outside && mode !== 'globe') stopSpeech()
     if (playing !== wasPlaying) {
       byId('notice').hidden = true
       closeCard()
@@ -100,6 +110,7 @@ async function start() {
         startQuiz()
       }
     }
+    view.suspend(playing)
     if (!playing) {
       view.setGlobe(mode === 'globe')
       // Retire the previous mode's hit targets before the next animation frame.
@@ -146,6 +157,42 @@ async function start() {
     view.focus(c.anchor)
     choose(c)
   }
+  function travel(to: Parameters<Navigation['fly']>[0]) {
+    const nav = view.space?.nav
+    if (!nav) return
+    closeCard()
+    if (to in names) pronounce(to, 'space')
+    if (view.zoom > 1 && to === 'earth') view.globeHome()
+    else nav.fly(to)
+    view.refresh()
+  }
+  byId('to-earth').onclick = () => travel('earth')
+  byId('to-gap').onclick = () => travel('gap')
+  byId('to-system').onclick = () => travel('system')
+  byId('to-pair').onclick = () => travel('pair')
+  byId('from-body').onclick = () => travel('back')
+  byId('pause-space').onclick = () => {
+    view.space?.nav.toggle()
+    view.refresh()
+  }
+  byId('orbit-labels').addEventListener('click', (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLButtonElement>(
+      '[data-body]',
+    )?.dataset.body
+    if (e.detail === 0 && id) travel(id as BodyId)
+  })
+  function pickBody(ids: BodyId[], p: Point) {
+    if (ids.length === 1) return travel(ids[0])
+    const choices = byId('choices')
+    choices.replaceChildren()
+    for (const id of ids) {
+      const btn = document.createElement('button')
+      btn.textContent = names[id]
+      btn.onclick = () => travel(id)
+      choices.append(btn)
+    }
+    showChoices('Выберите объект', p)
+  }
   function openMark(key: string) {
     const group = markers.get(key)
     if (!group) return
@@ -161,17 +208,22 @@ async function start() {
       btn.onclick = () => choose(country)
       choices.append(btn)
     }
+    showChoices('Страны рядом', group.point)
+  }
+  function showChoices(title: string, point: Point) {
+    nearby.querySelector('b')!.textContent = title
+    nearby.setAttribute('aria-label', title)
     nearby.hidden = false
     nearby.scrollTop = 0
     nearby.style.left =
       Math.max(
         8,
-        Math.min(view.width - nearby.offsetWidth - 8, group.point[0] + 15),
+        Math.min(view.width - nearby.offsetWidth - 8, point[0] + 15),
       ) + 'px'
     nearby.style.top =
       Math.max(
         8,
-        Math.min(view.height - nearby.offsetHeight - 8, group.point[1] - 20),
+        Math.min(view.height - nearby.offsetHeight - 8, point[1] - 20),
       ) + 'px'
   }
   byId('markers').addEventListener('click', (e) => {
@@ -182,9 +234,12 @@ async function start() {
   const points = new Map<number, Point>()
   let origin: Point = [0, 0],
     mark: string | undefined,
+    body: BodyId | undefined,
     moved = false
   function resetGesture() {
     points.clear()
+    view.space?.nav.interrupt()
+    if (view.space) view.refresh()
     view.settle()
   }
   window.addEventListener('blur', resetGesture)
@@ -196,6 +251,7 @@ async function start() {
     if (event.persisted) view.restoreLayers()
   })
   canvas.addEventListener('contextlost', resetGesture)
+  byId('space').addEventListener('webglcontextlost', resetGesture)
   const middle = (a: Point, b: Point): Point => [
     (a[0] + b[0]) / 2,
     (a[1] + b[1]) / 2,
@@ -204,16 +260,19 @@ async function start() {
   main.addEventListener('pointerdown', (e) => {
     const target = e.target as Element
     const btn = target.closest<HTMLButtonElement>('.mark')
-    if ((target !== canvas && !btn) || e.button !== 0) return
+    const label = target.closest<HTMLButtonElement>('[data-body]')
+    if ((target !== canvas && !btn && !label) || e.button !== 0) return
     // A missing pointerup must not turn the next pinch into a three-finger gesture.
     for (const id of points.keys())
       if (!main.hasPointerCapture(id)) points.delete(id)
     view.stopTour()
+    const interrupted = view.space?.nav.interrupt(true)
     const p: Point = [e.clientX, e.clientY]
     if (!points.size) {
       origin = p
       mark = btn?.dataset.key
-      moved = false
+      body = label?.dataset.body as BodyId | undefined
+      moved = !!interrupted && !body
     } else moved = true
     points.set(e.pointerId, p)
     main.setPointerCapture(e.pointerId)
@@ -244,10 +303,18 @@ async function start() {
   })
   main.addEventListener('pointerup', (e) => {
     if (!points.delete(e.pointerId)) return
-    if (!points.size) view.settle()
+    if (!points.size) resetGesture()
     const p: Point = [e.clientX, e.clientY]
     if (!moved && !points.size && distance(p, origin) < 6) {
-      if (mark) openMark(mark)
+      const space = view.space
+      const hits = space?.nav.outside ? space.overlay.hit(p) : []
+      if (body) travel(body)
+      else if (hits?.length) pickBody(hits, p)
+      else if (space?.nav.outside) {
+        if (space.nav.target && space.overlay.onCloseUp(p))
+          pronounce(space.nav.target, 'space')
+        else stopSpeech()
+      } else if (mark) openMark(mark)
       else {
         const country = view.hit(p)
         if (country) choose(country)
@@ -258,7 +325,7 @@ async function start() {
   const cancel = (e: PointerEvent) => {
     if (points.delete(e.pointerId)) {
       moved = true
-      if (!points.size) view.settle()
+      if (!points.size) resetGesture()
     }
   }
   main.addEventListener('pointercancel', cancel)
@@ -266,12 +333,17 @@ async function start() {
 
   function zoomAt(z: number, p: Point = [view.width / 2, view.height / 2]) {
     nearby.hidden = true
+    view.space?.nav.interrupt()
     view.transform(p, p, z)
   }
   main.addEventListener(
     'wheel',
     (e) => {
-      if (e.target !== canvas && !(e.target as Element).closest('.mark')) return
+      if (
+        e.target !== canvas &&
+        !(e.target as Element).closest('.mark,[data-body]')
+      )
+        return
       e.preventDefault()
       const dy =
         e.deltaY *
@@ -287,7 +359,15 @@ async function start() {
       ArrowUp: [0, 60],
       ArrowDown: [0, -60],
     }
-    if (arrows[e.key]) view.pan(...arrows[e.key])
+    const nav = view.space?.nav
+    if (arrows[e.key]) {
+      nav?.interrupt()
+      view.pan(...arrows[e.key])
+    } else if (nav && e.key === 'Home') travel('earth')
+    else if (nav?.outside && e.key === 'Escape')
+      travel(nav.target ? 'back' : 'earth')
+    else if (nav?.outside && ['+', '='].includes(e.key)) zoomAt(1.35)
+    else if (nav?.outside && e.key === '-') zoomAt(1 / 1.35)
     else if (['+', '='].includes(e.key))
       zoomAt(view.zoom < 16 ? view.zoom + 0.25 : view.zoom * 1.25)
     else if (e.key === '-')

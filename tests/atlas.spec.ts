@@ -1,5 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
 
+// This suite checks the fallback renderer's 2D bitmap directly. The WebGL
+// scene and its interactions are exercised separately in space.spec.ts.
+test.use({ launchOptions: { args: ['--disable-webgl'] } })
+
 async function openMap(page: Page) {
   await page.goto('./')
   await expect(page.locator('#map')).toHaveAccessibleDescription('Масштаб 1×', {

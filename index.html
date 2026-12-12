@@ -18,6 +18,7 @@
   </head>
   <body>
     <main id="atlas" aria-label="Атлас флагов">
+      <canvas id="space" aria-hidden="true" hidden></canvas>
       <canvas
         id="map"
         tabindex="0"
@@ -49,6 +50,40 @@
             <path d="M11 8a1.6 1.6 0 1 1 2.4 1.4q-.8.4-.8 1.2m0 2h.01"/>
           </svg>
         </button>
+      </div>
+      <div id="space-ui" hidden>
+        <svg id="guides" aria-hidden="true"></svg>
+        <div id="orbit-labels"></div>
+        <div id="space-heading">
+          <button id="pause-space" aria-pressed="false" aria-label="Остановить движение">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="pause" d="M8 5v14M16 5v14"/>
+              <path class="play" d="M6 4l13 8-13 8z"/>
+            </svg>
+          </button>
+          <strong id="space-title" aria-live="polite"></strong>
+        </div>
+        <div id="space-controls">
+          <button id="from-body" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            Назад
+          </button>
+          <button id="to-earth" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3q-9 9 0 18 9-9 0-18Z"/></svg>
+            К Земле
+          </button>
+          <button id="to-pair" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+            Земля и Луна
+          </button>
+          <button id="to-gap" hidden>Расстояние</button>
+          <button id="to-system" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="12" ry="3.5" transform="rotate(-28 12 12)"/></svg>
+            Солнечная система
+          </button>
+        </div>
+        <span id="moon-distance" hidden>Между центрами Земли и Луны<br>около 30 диаметров Земли</span>
+        <small id="space-note" hidden>Размеры и расстояния условны</small>
       </div>
       <section id="quiz" aria-labelledby="question" hidden>
         <div class="round">
