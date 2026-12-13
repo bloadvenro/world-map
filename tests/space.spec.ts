@@ -9,7 +9,7 @@ import {
   type BodyId,
 } from '../src/space/catalog'
 import { layout } from '../src/space/layout'
-import { Navigation, LIMIT } from '../src/space/navigation'
+import { Navigation, LIMIT, KUIPER } from '../src/space/navigation'
 import type { GlobeView } from '../src/globe'
 
 // Chromium on a headless Linux host may have no hardware GL context. Exercise
@@ -304,6 +304,123 @@ test('the globe rotates only when left alone, country selection locks the view',
   await expect(page.locator('#chosen-name')).toHaveText('Бразилия')
 })
 
+test('solar, Kuiper and satellite views preserve size order, including during flights', () => {
+  const view = { width: 1024, height: 768, zoom: 1 } as GlobeView
+  const base = { x: 0, y: 0, yaw: 0, tilt: 0, scale: 1 }
+  const nav = {
+    distance: 0,
+    base,
+    local: { ...base },
+    detail: { ...base },
+    sunScale: 5,
+    time: 0,
+  } as Navigation
+  const check = () => {
+    const discs = layout(view, nav).discs
+    const ids = Array.from(discs.keys())
+    const expected = ids.slice().sort((a, b) => radiiKm[a] - radiiKm[b])
+    const actual = ids.sort(
+      (a, b) => discs.get(a)!.radius - discs.get(b)!.radius,
+    )
+    expect(actual).toEqual(expected)
+    for (let i = 1; i < actual.length; i++) {
+      expect(discs.get(actual[i])!.radius).toBeGreaterThan(
+        discs.get(actual[i - 1])!.radius,
+      )
+    }
+    return actual
+  }
+  for (let i = 0; i <= 42; i++) {
+    nav.distance = i / 10
+    check()
+  }
+  for (const scale of [80, 1.1, 1, 0.88, 0.8, KUIPER]) {
+    nav.base.scale = scale
+    check()
+  }
+  expect(check()).toEqual([
+    'makemake',
+    'haumea',
+    'pluto',
+    'mercury',
+    'mars',
+    'venus',
+    'earth',
+    'neptune',
+    'uranus',
+    'saturn',
+    'jupiter',
+    'sun',
+  ])
+  for (const id of planetIds) {
+    if (!hasFamily(id)) continue
+    nav.family = id
+    for (const t of [0, 0.2, 0.45, 0.47, 0.6, 0.85, 1]) {
+      nav.familyProgress = t
+      check()
+    }
+    expect(check()).toHaveLength(families[id].length + 1)
+    for (const child of families[id]) {
+      nav.target = child
+      for (const t of [0, 0.4, 0.8, 1]) {
+        nav.approach = t
+        check()
+      }
+      nav.target = undefined
+    }
+  }
+  expect(radiiKm.umbriel).toBeGreaterThan(radiiKm.ariel)
+  expect(radiiKm.iapetus).toBeGreaterThan(radiiKm.dione)
+  expect(radiiKm.ganymede).toBeGreaterThan(radiiKm.titan)
+  expect(radiiKm.titan).toBeGreaterThan(radiiKm.mercury)
+  expect(radiiKm.callisto).toBeLessThan(radiiKm.mercury)
+})
+
+test('all 595 pairs share a km scale without overlap or a minimum disc size', () => {
+  expect(new Set(Object.keys(radiiKm))).toEqual(new Set(bodyIds))
+  const nav = {} as Navigation
+  for (const [width, height] of [
+    [1280, 800],
+    [768, 1024],
+    [390, 844],
+    [320, 568],
+    [844, 390],
+  ]) {
+    const view = { width, height, zoom: 1 } as GlobeView
+    const short = Math.min(width, height)
+    let total = 0,
+      worst = 0,
+      gap = Infinity
+    for (const [i, a] of bodyIds.entries()) {
+      for (const b of bodyIds.slice(i + 1)) {
+        nav.comparison = { elapsed: 10, paused: false, pair: [a, b] }
+        const { discs } = layout(view, nav)
+        const x = discs.get(a)!,
+          y = discs.get(b)!
+        worst = Math.max(
+          worst,
+          Math.abs(((x.radius / y.radius) * radiiKm[b]) / radiiKm[a] - 1),
+        )
+        gap = Math.min(
+          gap,
+          x.position.distanceTo(y.position) - x.radius - y.radius,
+        )
+        for (const disc of [x, y]) {
+          gap = Math.min(
+            gap,
+            width / short / 2 - Math.abs(disc.position.x) - disc.radius,
+            height / short / 2 - Math.abs(disc.position.y) - disc.radius,
+          )
+        }
+        total++
+      }
+    }
+    expect(total).toBe(595)
+    expect(worst).toBeLessThan(1e-12)
+    expect(gap).toBeGreaterThan(0)
+  }
+})
+
 test('overview uses a five-to-one diameter ratio, comparison uses physical radii throughout', () => {
   const c = { x: 0, y: 0, yaw: 0, tilt: 0, scale: 1 }
   const nav = { distance: LIMIT, base: c, sunScale: 5, time: 0 } as Navigation
@@ -336,7 +453,7 @@ test('overview uses a five-to-one diameter ratio, comparison uses physical radii
       }
       for (const [id, disc] of items) {
         expect(disc.radius / earth.radius).toBeCloseTo(
-          radiiKm[id as keyof typeof radiiKm] / radiiKm.earth,
+          radiiKm[id] / radiiKm.earth,
         )
         for (const other of items.values())
           if (other !== disc) {
@@ -347,6 +464,79 @@ test('overview uses a five-to-one diameter ratio, comparison uses physical radii
       }
     }
   }
+})
+
+test('offline pair pickers support a direct link, tiny bodies, swapping and returning to a moon', async ({
+  page,
+  context,
+}) => {
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await observeAudio(page)
+  await context.setOffline(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('./?view=system&compare=mercury,pluto')
+  const pickers = page.locator('#size-pair select')
+  const first = pickers.first(),
+    second = pickers.last()
+  const hint = page.locator('#compare-hint')
+  const back = page.locator('#from-body')
+  await expect(first).toHaveValue('mercury')
+  await expect(second).toHaveValue('pluto')
+  for (const picker of [first, second]) {
+    expect((await picker.locator('option').allTextContents()).sort()).toEqual(
+      Object.values(names).sort(),
+    )
+  }
+  await expect(hint).toContainText('Меркурий шире примерно в 2,05 раза')
+  await first.selectOption('pluto')
+  await expect(second).toHaveValue('mercury')
+  await first.selectOption('ganymede')
+  await expect(hint).toContainText('Ганимед шире')
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-track',
+    'space-voice/ganymede.mp3',
+  )
+  await first.selectOption('sun')
+  await second.selectOption('deimos')
+  await expect(page.locator('#small-locator')).toBeVisible()
+  await expect(page.locator('#size-pair')).toContainText('меньше пикселя')
+  await page.setViewportSize({ width: 915, height: 412 })
+  await expect
+    .poll(async () => {
+      const a = await first.boundingBox(),
+        b = await second.boundingBox()
+      return !!a && !!b && a.x + a.width < b.x && b.x + b.width < 915
+    })
+    .toBe(true)
+  await page.setViewportSize({ width: 1024, height: 700 })
+  await page.locator('#compare').click()
+  await expect(page.locator('#earth-locator')).toBeVisible()
+  await page.locator('[data-body=earth]').click()
+  await expect(page.locator('#size-row')).toBeVisible()
+  await page.locator('#choose-pair').click()
+  await expect(first).toHaveValue('mercury')
+  await expect(page.locator('#size-row')).toBeHidden()
+  await back.click()
+  await page.locator('[data-body=saturn]').click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect
+    .poll(async () => {
+      const note = await page.locator('#space-note').boundingBox()
+      const controls = await page.locator('#space-controls').boundingBox()
+      return !!note && !!controls && note.y + note.height < controls.y
+    })
+    .toBe(true)
+  await page.locator('[data-body=titan]').click()
+  await page.locator('#choose-pair').click()
+  await expect(first).toHaveValue('titan')
+  await expect(second).toHaveValue('saturn')
+  await second.selectOption('mercury')
+  await expect(hint).toContainText('Титан шире')
+  await back.click()
+  await expect(page.locator('#space-title')).toHaveText('Титан')
+  await page.goto('./?view=system&compare=sun,sun')
+  await expect(page.locator('#space-title')).toHaveText('Солнечная система')
+  await expect(first).toBeHidden()
 })
 
 test('comparison rulers, diagnostics and return to the same panned overview', async ({

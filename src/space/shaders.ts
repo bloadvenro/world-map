@@ -61,6 +61,7 @@ uniform vec2 center;
 uniform vec4 bounds;
 uniform vec3 sun;
 uniform float geography;
+uniform float visibility;
 void main() {
   vec3 N = normalize(n);
   float s = sin(center.y), c = cos(center.y);
@@ -84,7 +85,7 @@ void main() {
   float distant=smoothstep(.039,.2,length(fwidth(N)));
   color=mix(color,mix(vec3(.14,.55,.95),vec3(.4,.83,.59),land.a)*(.76+.24*day),distant);
   color += pow(edge, 3.) * vec3(.21,.58,1.) * (.7+.3*day);
-  gl_FragColor = vec4(color,1.);
+  gl_FragColor = vec4(color,visibility);
 }
 `
 
@@ -106,6 +107,7 @@ uniform float relief;
 uniform float ringShadow;
 uniform float time;
 uniform float flow;
+uniform float visibility;
 void main() {
   vec3 N = normalize(n);
   vec2 uv = coords;
@@ -154,8 +156,10 @@ void main() {
     }
   }
   vec3 color = albedo * shade * (1. + bumps);
+  // Preserve contrast against the stars when a body spans just a few pixels.
+  color += (1. - smoothstep(.0,.09,detail)) * (.12 + .19 * albedo);
   color += air * pow(1.-max(0.,N.z),3.5) * (.12 + .7*smoothstep(-.4,.45,day));
-  gl_FragColor = vec4(color,1.);
+  gl_FragColor = vec4(color,visibility);
 }
 `
 
@@ -165,6 +169,7 @@ varying vec2 coords;
 varying vec3 n;
 uniform sampler2D surface;
 uniform float time;
+uniform float visibility;
 void main() {
   vec2 p = coords*vec2(2.,1.);
   vec2 flow = vec2(noise2(p*32.+time*.06),noise2(p*44.-time*.074))-.5;
@@ -183,7 +188,7 @@ void main() {
     + .26*smoothstep(.009,.017,distanceToSpot);
   float rim = pow(1.-max(normalize(n).z,0.), 2.2);
   color *= 1. - .26*rim;
-  gl_FragColor = vec4(color,1.);
+  gl_FragColor = vec4(color,visibility);
 }
 `
 
@@ -196,6 +201,7 @@ uniform vec3 sun;
 uniform float time;
 uniform bool corona;
 uniform float compact;
+uniform float visibility;
 void main() {
   vec2 p = local.xy * size;
   float d = length(p) - 1.;
@@ -214,7 +220,7 @@ void main() {
     opacity+=exp(-loop*106.)*smoothstep(.33,.8,f)*(.39+.41*plume);
     opacity*=mix(1.,1.-smoothstep(.03,.20,d),compact);
   }
-  gl_FragColor = vec4(tint,opacity*(1.-smoothstep((size-1.)*.65,size-1.,d)));
+  gl_FragColor = vec4(tint,visibility*opacity*(1.-smoothstep((size-1.)*.65,size-1.,d)));
 }
 `
 
@@ -223,6 +229,7 @@ varying vec3 local;
 uniform sampler2D bands;
 uniform vec3 sunLocal;
 uniform bool faint;
+uniform float visibility;
 void main() {
   float t = (length(local)-1.2)/1.12;
   float b = dot(local,sunLocal);
@@ -233,6 +240,6 @@ void main() {
     ring = vec4(.72,.88,1.,.48*shadow*(1.-smoothstep(.002,.01,
       min(abs(t-.41),min(abs(t-.58),abs(t-.615))))));
   }
-  gl_FragColor = ring;
+  gl_FragColor = vec4(ring.rgb,ring.a*visibility);
 }
 `

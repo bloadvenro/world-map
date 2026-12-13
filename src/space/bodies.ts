@@ -97,6 +97,7 @@ export class Body {
   private readonly axis = new Vector3()
   private model?: SphereGeometry
   private readonly clock = { value: 0 }
+  private readonly visibility = { value: 1 }
 
   constructor(
     readonly id: BodyId,
@@ -121,6 +122,7 @@ export class Body {
               ? sunFragment
               : planetFragment,
         uniforms: {
+          visibility: this.visibility,
           mineral: { value: pigment(mineral) },
           deposit: { value: pigment(deposit) },
           terrain: { value: terrain },
@@ -186,6 +188,7 @@ export class Body {
           blending: AdditiveBlending,
           depthWrite: false,
           uniforms: {
+            visibility: this.visibility,
             time: this.clock,
             sun: { value: this.sun },
             tint: { value: air },
@@ -207,6 +210,7 @@ export class Body {
           depthWrite: false,
           side: DoubleSide,
           uniforms: {
+            visibility: this.visibility,
             bands: { value: bands },
             sunLocal: { value: new Vector3() },
             faint: { value: id !== 'saturn' },
@@ -263,8 +267,15 @@ export class Body {
     this.group.position.copy(position)
     this.group.scale.setScalar(radius)
     this.group.visible = true
-    if (!this.model && pixels > 18) this.model = shape(this.id)
-    this.globe.geometry = this.model ?? (pixels > 65 ? high : low)
+    this.visibility.value = disc.opacity ?? 1
+    this.globe.material.transparent = this.visibility.value < 1
+    // An irregular outline belongs to the close-up. Use mean diameters for
+    // maps and comparisons, even after the detailed mesh has been cached.
+    const pair = !!nav.comparison?.pair
+    const detailed = !nav.comparison && nav.target === this.id && pixels > 18
+    if (detailed && !this.model) this.model = shape(this.id)
+    this.globe.geometry =
+      detailed && this.model ? this.model : pixels > 65 ? high : low
     this.sun.copy(light)
     this.clock.value = nav.weather
     const { id, globe } = this
@@ -285,7 +296,9 @@ export class Body {
           ? (nav.time * 2 * Math.PI) / 53
           : nav.time * (id === 'venus' || id === 'uranus' ? -0.022 : 0.043)
       const [x, y] =
-        nav.target === id ? [nav.detail.yaw, nav.detail.tilt] : [0, 0]
+        !nav.comparison && nav.target === id
+          ? [nav.detail.yaw, nav.detail.tilt]
+          : [0, 0]
       globe.rotation.set(
         (rings(id) ? 0.39 : 0.21) + y,
         x,
@@ -294,6 +307,8 @@ export class Body {
       )
       this.axis.set(0, 1, 0).applyQuaternion(globe.quaternion)
       if (this.band) {
+        this.band.visible = !pair && (id !== 'haumea' || detailed)
+        uniforms.ringShadow.value = id === 'saturn' && !pair ? 1 : 0
         this.band.quaternion.copy(globe.quaternion).multiply(toEquator)
         this.band.material.uniforms.sunLocal.value
           .copy(light)
@@ -302,7 +317,7 @@ export class Body {
       globe.rotateY(spin + (id === 'jupiter' ? -0.47 : -Math.PI / 2))
     }
     if (this.halo) {
-      this.halo.visible = radius < 1.6
+      this.halo.visible = !pair && radius < 1.6
       const compact = nav.comparison ? 0.55 : 1 - smooth(0, 0.9, nav.approach)
       this.halo.material.uniforms.compact.value = compact
       const size = id === 'sun' ? 3.7 - 2.35 * compact : 1.28

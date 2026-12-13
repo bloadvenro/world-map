@@ -174,7 +174,8 @@ async function start() {
     const nav = view.space?.nav
     if (!nav) return
     if (nav.comparison && to in names) {
-      if (to === 'sun' || to === 'jupiter' || to === 'earth') {
+      if (nav.comparison.pair) pronounce(to, 'space')
+      else if (to === 'sun' || to === 'jupiter' || to === 'earth') {
         nav.measure(to)
         narration = ''
         narrate(nav.narration)
@@ -190,6 +191,27 @@ async function start() {
   }
   byId('to-earth').onclick = () => travel('home')
   byId('to-belt').onclick = () => travel('belt')
+  byId('choose-pair').onclick = () => {
+    const nav = view.space?.nav
+    if (!nav) return
+    closeCard()
+    nav.compareCurrent()
+    view.refresh()
+  }
+  byId('size-pair')
+    .querySelectorAll('select')
+    .forEach((picker, i) => {
+      picker.onchange = () => {
+        const nav = view.space?.nav
+        const pair = nav?.comparison?.pair
+        if (!pair) return
+        const id = picker.value as BodyId
+        if (pair[1 - i] === id) pair[1 - i] = pair[i]
+        pair[i] = id
+        pronounce(id, 'space')
+        view.refresh()
+      }
+    })
   byId('compare').onclick = byId('replay').onclick = () => {
     closeCard()
     const nav = view.space?.nav

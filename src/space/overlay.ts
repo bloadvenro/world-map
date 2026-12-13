@@ -7,6 +7,7 @@ import {
   LIMIT,
   COMPARE_DURATION,
   reduced,
+  smooth,
 } from './navigation'
 import { bodyIds, rings, families } from './catalog'
 import { ComparisonRow } from './comparison'
@@ -86,12 +87,15 @@ export class Overlay {
                   : ''
     const gap = !nav.canGoBack && d >= 1.5 && d < 1.86
     const complete = comparison?.elapsed === COMPARE_DURATION
+    const pair = !!comparison?.pair
     const state = [
       title,
       paused,
       target,
       family,
       !!comparison,
+      pair,
+      nav.flying,
       complete,
       d >= LIMIT,
       d >= 0.78,
@@ -109,7 +113,9 @@ export class Overlay {
     const sub = el('space-subtitle')
     const count = family ? families[family].length : 0
     sub.textContent = comparison
-      ? 'В одном масштабе'
+      ? pair
+        ? 'Средние диаметры'
+        : 'В одном масштабе'
       : family && !target && count > 1
         ? 'Спутники на карте · ' + count
         : ''
@@ -123,8 +129,17 @@ export class Overlay {
     el('to-pair').hidden = nav.canGoBack || d >= 0.78 || view.zoom > 1
     el('from-body').hidden = !nav.canGoBack
     el('to-belt').hidden = nav.canGoBack || nav.custom
-    el('compare').hidden = nav.canGoBack || d < 2.25 || nav.belt
-    el('replay').hidden = !comparison
+    el('compare').hidden = !pair && (nav.canGoBack || d < 2.25 || nav.belt)
+    el('compare').querySelector('span')!.textContent = pair
+      ? 'Земля, Юпитер и Солнце'
+      : 'Сравнить размеры'
+    const choose = el('choose-pair')
+    choose.hidden =
+      nav.flying || pair || !(comparison || family || target || nav.belt)
+    choose.querySelector('span')!.textContent = comparison
+      ? 'Выбрать пару'
+      : 'Сравнить размеры'
+    el('replay').hidden = !comparison || pair
     const pause = el('pause-space')
     pause.hidden = view.zoom > 1 || complete
     pause.setAttribute('aria-pressed', String(paused))
@@ -149,6 +164,7 @@ export class Overlay {
     this.row.draw(targets, nav, view, canvas)
     if (nav.flying && (nav.family || nav.target)) targets = []
     this.targets = targets
+    if (nav.comparison?.pair) targets = []
     const used: Point[] = []
     const guides = new Set<BodyId>()
     if (gap) {
@@ -175,11 +191,12 @@ export class Overlay {
       if (t.id === 'earth' && nav.distance < 0.22 && !nav.comparison) continue
       if (t.x < 0 || t.x > view.width || t.y < 0 || t.y > view.height) continue
       const r = t.r
+      const spacing = nav.comparison || gap ? 0 : 8 * (1 - smooth(3.5, 6, r))
       const options: Point[] = [
-        [0, r + 23],
-        [0, -r - 23],
-        [r + 46, 0],
-        [-r - 46, 0],
+        [0, r + 23 + spacing],
+        [0, -r - 23 - spacing],
+        [r + 46 + spacing, 0],
+        [-r - 46 - spacing, 0],
         [r + 39, r + 22],
         [-r - 39, -r - 22],
         [-r - 39, r + 22],
@@ -211,7 +228,7 @@ export class Overlay {
       }
       const [dx, dy] = offset(index)
       const point: Point = [t.x + dx, t.y + dy]
-      if (index >= 4 && !gap) {
+      if ((index >= 4 || spacing > 0) && !gap) {
         const line = this.lines.get(t.id)!
         line.style.strokeDasharray = ''
         this.connect(line, t, point, Math.abs(dy) < 18 ? 38 : 15)

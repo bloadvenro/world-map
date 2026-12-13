@@ -24,7 +24,7 @@ import {
 } from 'three'
 import type { GlobeView, Paint } from '../globe'
 import { Body, EarthMap, loadMap } from './bodies'
-import { rings, type BodyId } from './catalog'
+import { planetRadius, rings, type BodyId } from './catalog'
 import { layout, releaseCamera, type Frame } from './layout'
 import { Navigation, smooth } from './navigation'
 import { skyFragment, skyVertex } from './shaders'
@@ -75,6 +75,8 @@ function makeBelt(outer = false) {
     outer ? 2600 : 1450,
   )
   const rock = new Object3D()
+  // Even the longest axis of the background rocks stays below Makemake.
+  const maxRadius = planetRadius('makemake') * 0.68
   for (let i = 0; i < belt.count; i++) {
     const angle = random() * Math.PI * 2
     const radius = outer
@@ -88,7 +90,7 @@ function makeBelt(outer = false) {
     rock.rotation.set(random() * 3, random() * 3, random() * 3)
     rock.scale
       .set(0.85, 1.3, 0.68)
-      .multiplyScalar((0.07 + 0.17 * random() ** 3) * (outer ? 1.65 : 1))
+      .multiplyScalar((maxRadius * (0.62 + 0.38 * random() ** 2)) / 1.3)
     rock.updateMatrix()
     belt.setMatrixAt(i, rock.matrix)
     belt.setColorAt(
@@ -253,7 +255,7 @@ export class SolarScene {
       const { position: p, radius: r } = disc
       const margin = r * (id === 'sun' ? 3.7 : rings(id) ? 2.32 : 1.28)
       if (
-        r * short < 0.25 ||
+        (!nav.comparison && r * short < 0.25) ||
         Math.abs(p.x) > camera.right + margin ||
         Math.abs(p.y) > camera.top + margin
       )
@@ -268,14 +270,14 @@ export class SolarScene {
         r: r * short,
         depth: p.z,
       }
-      if (id === nav.target)
+      if (!nav.comparison && id === nav.target)
         this.overlay.closeUp = {
           ...target,
           r: target.r * (rings(id) ? 2.3 : 1),
         }
       if (
         nav.outside &&
-        !nav.target &&
+        (!nav.target || nav.comparison) &&
         (nav.comparison || nav.family || id !== 'moon' || nav.distance < 2.18)
       ) {
         targets.push(target)

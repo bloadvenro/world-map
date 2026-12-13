@@ -72,7 +72,11 @@
           </button>
           <button id="compare" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="6.5"/><circle cx="19.5" cy="15.5" r="3"/></svg>
-            Сравнить размеры
+            <span>Сравнить размеры</span>
+          </button>
+          <button id="choose-pair" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="6.5"/><circle cx="19.5" cy="15.5" r="3"/></svg>
+            <span>Выбрать пару</span>
           </button>
           <button id="replay" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8.5 8.5 0 1 1 1 7M4 4v6h6"/></svg>
@@ -95,8 +99,14 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="12" ry="3.5" transform="rotate(-28 12 12)"/></svg>
             Солнечная система
           </button>
+          <small id="space-note" hidden>Размеры и расстояния условны</small>
         </div>
         <span id="earth-locator" hidden aria-hidden="true"></span>
+        <div id="size-pair" hidden>
+          <label><select aria-label="Первый объект"></select><span></span></label>
+          <label><select aria-label="Второй объект"></select><span></span></label>
+          <i id="small-locator" hidden aria-hidden="true"></i>
+        </div>
         <canvas id="size-row" hidden aria-hidden="true"></canvas>
         <div id="compare-hint" hidden aria-live="polite"></div>
         <aside id="space-debug" hidden>
@@ -109,7 +119,6 @@
           </label>
         </aside>
         <span id="moon-distance" hidden>Между центрами Земли и Луны<br>около 30 диаметров Земли</span>
-        <small id="space-note" hidden>Размеры и расстояния условны</small>
       </div>
       <section id="quiz" aria-labelledby="question" hidden>
         <div class="round">

@@ -148,11 +148,9 @@ export class Atlas {
       this.solar = new SolarScene(this.spaceCanvas, context, () =>
         this.refresh(),
       )
-      if (
-        this.globe &&
-        new URLSearchParams(location.search).get('view') === 'system'
-      ) {
-        this.solar.nav.showSystem()
+      const query = new URLSearchParams(location.search)
+      if (this.globe && query.get('view') === 'system') {
+        this.solar.nav.showSystem(query.get('compare'))
       }
     } catch (error) {
       console.warn('Не удалось запустить 3D, оставляем глобус Canvas.', error)

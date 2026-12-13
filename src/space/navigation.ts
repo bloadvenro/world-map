@@ -1,5 +1,11 @@
 import type { Point } from '../atlas'
-import { hasFamily, type BodyId, type Family } from './catalog'
+import {
+  bodyIds,
+  hasFamily,
+  isDwarf,
+  type BodyId,
+  type Family,
+} from './catalog'
 export type { BodyId } from './catalog'
 
 export const LIMIT = 4.2
@@ -16,6 +22,7 @@ export type Camera = ReturnType<typeof camera>
 export const reduced = () =>
   matchMedia('(prefers-reduced-motion: reduce)').matches
 export const COMPARE_DURATION = 10
+export type BodyPair = [BodyId, BodyId]
 type Destination = BodyId | 'home' | 'system' | 'back' | 'pair' | 'gap' | 'belt'
 
 // Each level owns its camera. Opening a child never overwrites the parent's
@@ -34,7 +41,12 @@ export class Navigation {
   time = 0
   weather = 0
   paused = reduced()
-  comparison?: { elapsed: number; paused: boolean; ruler?: 'earth' | 'jupiter' }
+  comparison?: {
+    elapsed: number
+    paused: boolean
+    ruler?: 'earth' | 'jupiter'
+    pair?: BodyPair
+  }
   private last = 0
   private resume = performance.now() + 4000
   private holding = false
@@ -68,7 +80,7 @@ export class Navigation {
   }
   get narration() {
     const scene = this.comparison
-    if (!scene) return ''
+    if (!scene || scene.pair) return ''
     if (scene.ruler === 'jupiter') return 'giants'
     if (scene.elapsed >= 9.4) return 'sun'
     if (scene.elapsed >= 3.4) return 'jupiter'
@@ -77,10 +89,16 @@ export class Navigation {
   get freeGesture() {
     return this.free || !!this.family || !!this.target || this.distance >= 2.85
   }
-  showSystem() {
+  showSystem(compare?: string | null) {
     this.reset()
     this.distance = LIMIT
     this.free = true
+    const ids = compare?.split(',')
+    if (ids?.length === 2) {
+      const a = bodyIds.find((id) => id === ids[0])
+      const b = bodyIds.find((id) => id === ids[1])
+      if (a && b && a !== b) this.compare([a, b])
+    }
   }
   measure(id: 'earth' | 'jupiter' | 'sun') {
     if (this.comparison)
@@ -127,11 +145,21 @@ export class Navigation {
     this.resume = 0
     this.last = performance.now()
   }
-  compare() {
+  compareCurrent() {
+    const id = this.target ?? this.family ?? 'mercury'
+    let reference: BodyId = 'earth'
+    if (this.family && this.family !== id) reference = this.family
+    else if (id === 'earth') reference = 'moon'
+    else if (id === 'mercury') reference = 'pluto'
+    else if (isDwarf(id)) reference = 'mercury'
+    this.compare([id, reference])
+  }
+  compare(pair?: BodyPair) {
     this.interrupt()
     this.comparison = {
-      elapsed: reduced() ? COMPARE_DURATION : 0,
+      elapsed: pair || reduced() ? COMPARE_DURATION : 0,
       paused: false,
+      pair,
     }
     this.last = performance.now()
   }

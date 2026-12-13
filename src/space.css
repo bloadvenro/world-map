@@ -39,10 +39,10 @@
 }
 #space-controls {
   bottom: var(--bottom);
-  left: 50%;
-  transform: translateX(-50%);
+  left: var(--left);
+  right: var(--right);
+  justify-content: center;
   white-space: nowrap;
-  max-width: calc(100% - var(--left) - var(--right));
 }
 #space-controls button,
 #space-heading button,
@@ -113,8 +113,8 @@
 }
 #space-note {
   position: absolute;
-  bottom: var(--bottom);
-  right: var(--right);
+  bottom: 0;
+  right: 0;
   color: #b0c2d6;
   font-size: 12px;
 }
@@ -126,12 +126,6 @@
     padding: 0 10px;
     font-size: 14px;
     gap: 5px;
-  }
-  #space-note {
-    bottom: calc(var(--bottom) + 53px);
-    left: 0;
-    right: 0;
-    text-align: center;
   }
 }
 @media (max-width: 540px) {
@@ -145,9 +139,6 @@
   }
   #space-controls svg {
     display: none;
-  }
-  #space-controls {
-    width: max-content;
   }
   #space-controls button {
     min-width: 64px;
@@ -221,19 +212,79 @@
   font-weight: 600;
   margin-top: 4px;
 }
-#space-controls #compare {
+#space-controls #compare,
+#space-controls #choose-pair {
   background: linear-gradient(105deg, #3b2c23f0, #221d24fa);
   border-color: #ffcb796b;
   color: #ffe1ae;
 }
-#space-controls #compare svg {
+#space-controls #compare svg,
+#space-controls #choose-pair svg {
   stroke: #ffc779;
 }
-#space-controls #compare:hover {
+#space-controls #compare:hover,
+#space-controls #choose-pair:hover {
   background: #503923;
 }
 #space-controls #replay {
   background: #173455;
+}
+#size-pair {
+  position: absolute;
+  inset: 0;
+}
+#size-pair label {
+  position: absolute;
+  transform: translateX(-50%);
+  width: clamp(144px, 23vw, 210px);
+  text-align: center;
+}
+#size-pair select {
+  width: 100%;
+  height: 46px;
+  padding: 0 32px 0 14px;
+  pointer-events: auto;
+  color-scheme: dark;
+  appearance: none;
+  text-align: center;
+  text-align-last: center;
+  cursor: pointer;
+  font-size: clamp(16px, 1.7vw, 21px);
+  font-weight: 750;
+  background: #122338ef;
+  border: 1px solid #96ccff66;
+  border-radius: 24px;
+}
+#size-pair select:hover {
+  background: #28415e;
+}
+#size-pair label::after {
+  content: '';
+  position: absolute;
+  top: 17px;
+  right: 18px;
+  height: 8px;
+  width: 8px;
+  border: solid #ffd59a;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+#size-pair span {
+  display: block;
+  margin-top: 5px;
+  color: #c3def5;
+  font-size: clamp(14px, 1.35vw, 18px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+#small-locator {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px dashed #a4d3eecc;
 }
 #space-ui #size-row {
   position: absolute;
@@ -314,7 +365,7 @@
 }
 @media (max-width: 1100px) {
   #space-note {
-    bottom: calc(var(--bottom) + 54px);
+    bottom: calc(100% + 6px);
     left: 0;
     right: 0;
     text-align: center;

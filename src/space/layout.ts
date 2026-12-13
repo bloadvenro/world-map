@@ -7,13 +7,17 @@ import {
   smooth,
   LIMIT,
   COMPARE_DURATION,
+  type BodyPair,
   type Camera,
 } from './navigation'
 import {
   families,
+  isDwarf,
+  moonRatio,
   moons,
   parentRadius,
   planetIds,
+  planetRadius,
   planets,
   radiiKm,
   rings,
@@ -30,6 +34,7 @@ export interface Disc {
   position: Vector3
   radius: number
   light: Vector3
+  opacity?: number
 }
 export interface Orbit {
   id: BodyId
@@ -112,6 +117,9 @@ function system(view: GlobeView, nav: Navigation) {
         ? Math.max(0.0045, separation / 60)
         : pair
   const earthR = mix(geographic, k, smooth(1.86, 2.89, d))
+  // Keep the terrestrial planets legible at the widest zoom. Apply the same
+  // scale to all smaller bodies, including the Moon and the Kuiper belt.
+  const smallRadius = earthR * Math.max(c.scale, smooth(3, LIMIT, d))
   const earth = circle(
     planets.earth.angle + (tau * time) / planets.earth.period,
     earthOrbit,
@@ -131,13 +139,13 @@ function system(view: GlobeView, nav: Navigation) {
   const light = earth.clone().normalize().negate().applyQuaternion(rotation)
   frame.discs.set('earth', {
     position: project(earth),
-    radius: earthR * c.scale,
+    radius: smallRadius,
     light,
   })
   if (d >= 0.08 && d < 2.46) {
     frame.discs.set('moon', {
       position: project(earth.clone().add(moonOffset)),
-      radius: earthR * 0.272 * c.scale,
+      radius: smallRadius * moonRatio('earth', 'moon'),
       light,
     })
     path(
@@ -154,21 +162,23 @@ function system(view: GlobeView, nav: Navigation) {
   const kuiper = d >= LIMIT ? 1 - smooth(0.67, 0.92, c.scale) : 0
   frame.discs.set('sun', {
     position: sun,
-    radius: scale * 4 * nav.sunScale,
+    radius: scale * planetRadius('jupiter') * nav.sunScale,
     light: new Vector3(0, 0, 1),
   })
   for (const id of planetIds) {
     const spec = planets[id]
-    const distant = spec.orbit > 100
+    const distant = isDwarf(id)
     if (distant && kuiper < 0.01) continue
     if (id !== 'earth') {
       const pos = circle(
         spec.angle + (tau * time) / spec.period,
         spec.orbit * k,
       )
+      const r = planetRadius(id)
       frame.discs.set(id, {
         position: project(pos),
-        radius: spec.radius * scale * (distant ? kuiper : 1),
+        radius: r * (r <= 1 ? smallRadius : earthR * c.scale),
+        opacity: distant ? kuiper : 1,
         light: pos.normalize().negate().applyQuaternion(rotation),
       })
     }
@@ -194,13 +204,14 @@ function focus(
   destination: Vector3,
   radius: number,
   t: number,
+  fadeEnd = 0.86,
 ) {
   const chosen = frame.discs.get(id)
   if (!chosen) return
   const from = chosen.position.clone()
   const to = from.clone().lerp(destination, t)
   const scale = logMix(1, radius / chosen.radius, t)
-  const fade = 1 - smooth(0.18, 0.86, t)
+  const fade = 1 - smooth(0.18, fadeEnd, t)
   const transform = (v: Vector3) => v.sub(from).multiplyScalar(scale).add(to)
   for (const [other, disc] of frame.discs) {
     if (other !== id && fade <= 0) {
@@ -208,7 +219,10 @@ function focus(
       continue
     }
     transform(disc.position)
-    disc.radius *= scale * (other === id ? 1 : fade)
+    // Fade the old view without changing the order of apparent sizes.
+    disc.radius *= scale
+    if (other !== id) disc.opacity = (disc.opacity ?? 1) * fade
+    else disc.opacity = mix(disc.opacity ?? 1, 1, t)
   }
   for (const orbit of frame.orbits) {
     transform(orbit.center)
@@ -246,9 +260,10 @@ function localSystem(
   const destination = center
     .clone()
     .add(circle(phase, -bary).applyQuaternion(rotation))
-  focus(frame, id, destination, parentRadius[id] * size, t)
-  if (t < 0.36) return
-  const show = smooth(0.36, 1, t)
+  const crossover = 0.46
+  focus(frame, id, destination, parentRadius[id] * size, t, crossover)
+  if (t <= crossover) return
+  const show = smooth(crossover, 1, t)
   const origin = id === 'pluto' ? center : parent.position
   if (bary) path(frame, id, center, rotation, bary, show * 0.32)
   for (const child of families[id]) {
@@ -267,11 +282,57 @@ function localSystem(
       .add(pivot)
     frame.discs.set(child, {
       position,
-      radius: spec.radius * size * show,
+      radius: parent.radius * moonRatio(id, child),
+      opacity: show,
       light: parent.light,
     })
     path(frame, child, pivot, plane, a, 0.4 * show, b)
   }
+}
+
+// Reserve room for the two pickers below their discs and the common caption.
+// Use CSS pixels here so that the controls and WebGL share the same centres.
+export function pairSlots({ width, height }: GlobeView) {
+  const vertical = height > 1.45 * width && height >= 560
+  const top = height <= 515 ? 68 : 84
+  const bottom = height <= 515 ? 90 : 130
+  const cell = (height - top - bottom) / (vertical ? 2 : 1)
+  const diameter = Math.max(
+    20,
+    Math.min(width * (vertical ? 0.76 : 0.41), (cell - 84) * 0.91),
+  )
+  const dx = vertical
+    ? 0
+    : Math.min(width * 0.25, Math.max(126, diameter * 0.71))
+  const y = top + (cell - 80) / 2
+  return {
+    radius: diameter / 2,
+    centers: [
+      { x: width / 2 - dx, y },
+      { x: width / 2 + dx, y: vertical ? y + cell : y },
+    ],
+  }
+}
+
+function paired(view: GlobeView, pair: BodyPair) {
+  const frame = empty()
+  const { width, height } = view
+  const short = Math.min(width, height)
+  const { centers, radius } = pairSlots(view)
+  const scale = radius / short / Math.max(radiiKm[pair[0]], radiiKm[pair[1]])
+  pair.forEach((id, i) => {
+    const { x, y } = centers[i]
+    frame.discs.set(id, {
+      position: new Vector3(
+        (x - width / 2) / short,
+        (height / 2 - y) / short,
+        0,
+      ),
+      radius: radiiKm[id] * scale,
+      light: new Vector3(-0.4, 0.25, 0.88).normalize(),
+    })
+  })
+  return frame
 }
 
 // A single km-to-screen conversion throughout the pull-back. Only the gaps
@@ -343,6 +404,7 @@ export function releaseCamera(view: GlobeView, nav: Navigation) {
   nav.distance = LIMIT
 }
 export function layout(view: GlobeView, nav: Navigation) {
+  if (nav.comparison?.pair) return paired(view, nav.comparison.pair)
   if (nav.comparison) return comparison(view, nav.comparison.elapsed)
   const frame = system(view, nav)
   if (nav.family) localSystem(frame, view, nav, nav.family)
