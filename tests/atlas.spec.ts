@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test'
 test.use({ launchOptions: { args: ['--disable-webgl'] } })
 
 async function openMap(page: Page) {
-  await page.goto('./')
+  await page.goto('./?view=map')
   await expect(page.locator('#map')).toHaveAccessibleDescription('Масштаб 1×', {
     timeout: 20000,
   })

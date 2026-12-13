@@ -127,7 +127,7 @@ export class Atlas {
     this.refresh()
   }
 
-  private async loadSpace() {
+  private async loadSpace(startInSpace: boolean) {
     if (this.solar || this.loadingSpace) return
     this.loadingSpace = true
     try {
@@ -148,8 +148,8 @@ export class Atlas {
       this.solar = new SolarScene(this.spaceCanvas, context, () =>
         this.refresh(),
       )
-      const query = new URLSearchParams(location.search)
-      if (this.globe && query.get('view') === 'system') {
+      if (this.globe && startInSpace) {
+        const query = new URLSearchParams(location.search)
         this.solar.nav.showSystem(query.get('compare'))
       }
     } catch (error) {
@@ -348,7 +348,7 @@ export class Atlas {
     animate(start)
   }
 
-  setGlobe(enabled: boolean) {
+  setGlobe(enabled: boolean, startInSpace = false) {
     this.stopTour()
     if (enabled !== this.globe) {
       if (!enabled && this.geographicCenter) this.center = this.geographicCenter
@@ -359,7 +359,7 @@ export class Atlas {
     if (enabled) {
       this.sphere ??= new GlobeRenderer(() => this.refresh())
       this.invalidateGlobe()
-      void this.loadSpace()
+      void this.loadSpace(startInSpace)
     } else this.checkPreview()
     this.constrain()
     this.viewChanged()

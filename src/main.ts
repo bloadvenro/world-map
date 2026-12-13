@@ -103,7 +103,7 @@ async function start() {
     )
     if (button) switchMode(button.value)
   })
-  function switchMode(mode: string) {
+  function switchMode(mode: string, startInSpace = false) {
     resetGesture()
     const playing = mode === 'quiz'
     const wasPlaying = !quiz.hidden
@@ -125,7 +125,7 @@ async function start() {
     }
     view.suspend(playing)
     if (!playing) {
-      view.setGlobe(mode === 'globe')
+      view.setGlobe(mode === 'globe', startInSpace)
       // Retire the previous mode's hit targets before the next animation frame.
       markers.draw(view)
     }
@@ -497,8 +497,9 @@ async function start() {
     else return
     e.preventDefault()
   }
-  if (new URLSearchParams(location.search).get('view') === 'system')
-    switchMode('globe')
+  const initialView =
+    new URLSearchParams(location.search).get('view') ?? 'system'
+  if (initialView === 'system') switchMode('globe', true)
 }
 void start().catch(() => {
   const status = document.createElement('aside')

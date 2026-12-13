@@ -76,15 +76,13 @@ export class Overlay {
           ? family === 'earth'
             ? 'Земля и Луна'
             : names[family]
-          : nav.belt
-            ? 'Пояс Койпера'
-            : d >= 3.3
-              ? 'Солнечная система'
-              : d >= 2.25
-                ? 'Земля и Солнце'
-                : d > 0.23
-                  ? 'Земля и Луна'
-                  : ''
+          : d >= 3.3
+            ? 'Солнечная система'
+            : d >= 2.25
+              ? 'Земля и Солнце'
+              : d > 0.23
+                ? 'Земля и Луна'
+                : ''
     const gap = !nav.canGoBack && d >= 1.5 && d < 1.86
     const complete = comparison?.elapsed === COMPARE_DURATION
     const pair = !!comparison?.pair
@@ -112,13 +110,16 @@ export class Overlay {
     el('space-title').textContent = title
     const sub = el('space-subtitle')
     const count = family ? families[family].length : 0
+    const wide = nav.belt && !nav.canGoBack
     sub.textContent = comparison
       ? pair
         ? 'Средние диаметры'
         : 'В одном масштабе'
       : family && !target && count > 1
         ? 'Спутники на карте · ' + count
-        : ''
+        : wide
+          ? 'С поясом Койпера'
+          : ''
     sub.hidden = !sub.textContent
     el('space-note').hidden = !!target || !!comparison || d < 2.25
     el('moon-distance').hidden = !gap
@@ -126,16 +127,18 @@ export class Overlay {
     el('to-earth').hidden = !!comparison || (!nav.outside && view.zoom <= 1)
     el('to-system').hidden =
       !!comparison || (!nav.custom && !nav.canGoBack) || view.zoom > 1
+    el('to-system').querySelector('span')!.textContent = wide
+      ? 'К планетам'
+      : 'Солнечная система'
     el('to-pair').hidden = nav.canGoBack || d >= 0.78 || view.zoom > 1
     el('from-body').hidden = !nav.canGoBack
     el('to-belt').hidden = nav.canGoBack || nav.custom
-    el('compare').hidden = !pair && (nav.canGoBack || d < 2.25 || nav.belt)
+    el('compare').hidden = !pair && (nav.canGoBack || d < 2.25)
     el('compare').querySelector('span')!.textContent = pair
       ? 'Земля, Юпитер и Солнце'
       : 'Сравнить размеры'
     const choose = el('choose-pair')
-    choose.hidden =
-      nav.flying || pair || !(comparison || family || target || nav.belt)
+    choose.hidden = nav.flying || pair || !(comparison || family || target)
     choose.querySelector('span')!.textContent = comparison
       ? 'Выбрать пару'
       : 'Сравнить размеры'

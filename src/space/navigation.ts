@@ -92,6 +92,7 @@ export class Navigation {
   showSystem(compare?: string | null) {
     this.reset()
     this.distance = LIMIT
+    this.base.scale = KUIPER
     this.free = true
     const ids = compare?.split(',')
     if (ids?.length === 2) {

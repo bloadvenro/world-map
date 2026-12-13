@@ -1,7 +1,33 @@
 const prefix = 'flag-atlas:' + self.registration.scope + ':'
 const name = prefix + '__VERSION__'
+const previousScripts = prefix + 'previous-scripts'
 const assets = OFFLINE_ASSETS
 const scope = self.registration.scope
+
+// Another tab on the old map can still ask for its lazy WebGL module.
+// Stage those scripts before switching workers, even if the next visit is offline.
+async function keepPreviousScripts() {
+  const keys = await caches.keys()
+  const old = keys.filter(
+    (key) => key.startsWith(prefix) && key !== name && key !== previousScripts,
+  )
+  if (!old.length) return
+  const last = await caches.open(old[old.length - 1])
+  await caches.delete(previousScripts)
+  const scripts = await caches.open(previousScripts)
+  for (const request of await last.keys()) {
+    const path = request.url.slice(scope.length)
+    if (
+      path.startsWith('assets/') &&
+      path.endsWith('.js') &&
+      !assets.includes(path)
+    ) {
+      const response = await last.match(request)
+      if (response) await scripts.put(request, response)
+    }
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
@@ -17,19 +43,25 @@ self.addEventListener('install', (event) => {
               ),
           )
         }
+        await keepPreviousScripts()
       } catch (error) {
         await caches.delete(name)
         throw error
       }
+      // Switch only when the complete atlas is available. Open tabs keep
+      // their current screen and the next navigation gets the new index.
+      await self.skipWaiting()
     })(),
   )
 })
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const key of await caches.keys())
-        if (key.startsWith(prefix) && key !== name) await caches.delete(key)
       await self.clients.claim()
+      for (const key of await caches.keys()) {
+        if (key.startsWith(prefix) && key !== name && key !== previousScripts)
+          await caches.delete(key)
+      }
     })(),
   )
 })
@@ -70,6 +102,12 @@ self.addEventListener('fetch', (event) => {
           ? new URL('index.html', scope).href
           : request.url
       const hit = await cache.match(url)
+      if (!hit && request.destination === 'script') {
+        const previous = await caches.match(request, {
+          cacheName: previousScripts,
+        })
+        if (previous) return previous
+      }
       if (!hit) return fetch(request)
       const range = request.headers.get('Range')
       return range && new URL(url).pathname.endsWith('.mp3')

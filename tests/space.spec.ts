@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   page.on('console', (m) => {
     if (m.type() === 'error') failures.push(m.text())
   })
-  await page.goto('./')
+  await page.goto('./?view=map')
   await expect(page.locator('#map')).toHaveAccessibleDescription('Масштаб 1×')
 })
 test.afterEach(async ({ page }) => {
@@ -59,6 +59,62 @@ async function observeAudio(page: Page) {
     }
   })
 }
+
+test('the bare path redirects with its query and opens the entire system at maximum distance', async ({
+  page,
+  context,
+}) => {
+  const root = new URL('./', page.url()).href
+  const bare = root.slice(0, -1)
+  for (const query of [
+    '',
+    '?view=system',
+    '?view=system&compare=mercury%2Cpluto',
+  ]) {
+    const response = await page.request.get(bare + query, { maxRedirects: 0 })
+    expect([301, 308]).toContain(response.status())
+    expect(new URL(response.headers().location, bare).href).toBe(root + query)
+  }
+  const wide = async () => {
+    await expect(page.locator('#space-title')).toHaveText('Солнечная система')
+    await expect(page.locator('#space-subtitle')).toContainText(
+      'поясом Койпера',
+    )
+    await expect(page.locator('#orbit-labels button:visible')).toHaveCount(12)
+    for (const id of ['pluto', 'haumea', 'makemake']) {
+      await expect(page.locator('[data-body=' + id + ']')).toBeInViewport()
+    }
+  }
+  await page.goto(bare)
+  await expect(page).toHaveURL(root)
+  await wide()
+  const pluto = page.locator('[data-body=pluto]')
+  const original = await pluto.boundingBox()
+  await page.mouse.move(120, 120)
+  await page.mouse.wheel(0, 350)
+  await wide()
+  expect(await pluto.boundingBox()).toEqual(original)
+  await page.locator('#to-system').click()
+  await expect(pluto).toBeHidden()
+  await page.reload()
+  await wide()
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.goto(bare + '?view=system')
+  await expect(page).toHaveURL(root + '?view=system')
+  await wide()
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await context.setOffline(true)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await wide()
+  await page.locator('[data-body=pluto]').click()
+  await expect(page.locator('[data-body=charon]')).toBeVisible()
+  await page.locator('#from-body').click()
+  await wide()
+  await page.locator('button[value=map]').click()
+  await openGlobe(page)
+  await expect(page.locator('#space-title')).toHaveText('')
+})
 
 test('cold offline visit to every family, moon, planet and dwarf with local narration', async ({
   page,
